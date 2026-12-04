@@ -620,9 +620,22 @@ html[data-resolved="night"] .wish-tray{border-color:rgba(190,220,250,.24)}
 .wish-row button{border:1.4px solid var(--line);border-radius:6px;background:var(--paper-2);font-size:12px;font-weight:900;cursor:pointer;padding:2px 4px;line-height:1.2}
 .wish-used-toggle{font-size:12px;font-weight:800;color:var(--ink-faint);background:transparent;border:0;cursor:pointer;padding:3px 0 0}
 .wish-empty{font-size:12.5px;font-weight:700;color:var(--ink-faint);padding:4px 0 1px}
-.sticker-locked .slot,.sticker-locked .sticker-actions button,.sticker-locked .sticker-claim,.sticker-locked .wish-row button,.sticker-locked .wish-row input{pointer-events:none;opacity:.72}
+.sticker-locked .slot,.sticker-locked .sticker-actions button,.sticker-locked .sticker-claim,.sticker-locked .wish-row button{pointer-events:none;opacity:.72}
+/* ✏️ 소원을 적는 칸은 잠그지 않아요 — 아이들이 🔒 수정 없이 바로 적고 저장합니다 */
+.sticker-locked .wish-row input[data-wish-input]{pointer-events:auto;opacity:1;cursor:text;background:#FFFCF2;box-shadow:inset 0 0 0 1.5px #F1E2C0}
+.sticker-locked .wish-row input[data-wish-input]:focus{outline:none;box-shadow:inset 0 0 0 1.5px #E9C883}
 .wish-done{opacity:.6}
 .wish-done span{text-decoration:line-through}
+
+/* ---------------- 🌞 하루 올클리어 ---------------- */
+.olclear-panel{margin-top:5px;padding:5px 7px;border:2px dashed var(--line);border-radius:10px;background:#FFFBF0}
+.olclear-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px}
+.olclear-title{font-size:12.5px;font-weight:900;color:var(--ink-soft)}
+.olclear-count{font-size:12.5px;font-weight:900;color:#A97A2A}
+.olclear-slots{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:2px}
+.olclear-slot{display:flex;align-items:center;justify-content:center;height:18px;border-radius:5px;border:1.4px solid var(--line);background:#fff;font-style:normal;font-size:11px;line-height:1;filter:grayscale(1);opacity:.5}
+.olclear-slot.on{background:#FFF3D6;border-color:#EBD08C;filter:none;opacity:1}
+.olclear-hint{margin-top:3px;font-size:10.5px;font-weight:800;color:var(--ink-faint);line-height:1.35}
 
 /* ---------------- 전자기기 사용시간 ---------------- */
 .screen-card{border:2px solid var(--line);border-radius:12px;padding:9px 10px;background:var(--paper-2);box-shadow:0 3px 0 var(--shadow)}
@@ -1608,7 +1621,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     <section class="view" id="view-sticker" aria-label="칭찬 스티커">
       <div class="view-head">
         <h2 class="view-title">⭐ 칭찬 스티커 · 소원권</h2>
-        <span class="view-sub">스티커 5개를 모으면 소원권 한 장!</span>
+        <span class="view-sub">스티커 5개를 모으면 소원권 한 장 · ✏️ 소원은 🔒 없이 바로 적을 수 있어요</span>
         <button class="chip-btn" type="button" data-act="sticker-lock" aria-pressed="false" style="margin-left:auto">🔒 수정</button>
       </div>
       <div class="view-grid two">
@@ -1772,7 +1785,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-11-25-v10';
+  var APP_BUILD_ID = '2026-12-05-v11';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -4761,12 +4774,13 @@ html[data-skin="meonjak"] .craft-only{display:none}
           '<div class="sticker-actions">' +
             '<button type="button" class="primary" data-act="sticker-plus" data-kid="' + kidId + '">+1 스티커</button>' +
           '</div>' +
+          olclearPanelHtml(kidId) +
           (stars >= STICKER_MAX ? '<button type="button" class="sticker-claim" data-act="wish-claim" data-kid="' + kidId + '">🎁 5개 완성! 소원권 받기</button>' : '') +
           '<div class="wish-tray">' +
             '<div class="wish-head"><span>🎟️ 소원권</span><span class="n">' + tickets.length + '장</span></div>' +
             (active.length ? active.map(function (t) {
               var openMemo = wishMemoId === t.id;
-              return '<div class="wish-row"><input type="text" value="' + esc(t.text || '') + '" data-wish-input="' + esc(t.id) + '" maxlength="40" placeholder="소원을 적어보세요 (예: 치킨 먹기)"' + (stickerUnlocked ? '' : ' readonly') + ' aria-label="소원 내용" />' +
+              return '<div class="wish-row"><input type="text" value="' + esc(t.text || '') + '" data-wish-input="' + esc(t.id) + '" maxlength="40" placeholder="소원을 적어보세요 (예: 치킨 먹기)" aria-label="소원 내용" />' +
                 '<button type="button" data-act="wish-use" data-id="' + esc(t.id) + '">사용</button>' +
                 '<button type="button" data-act="wish-del" data-id="' + esc(t.id) + '">✕</button></div>' +
                 '<div class="wish-memo"' + (openMemo ? '' : ' hidden') + '>' +
@@ -4825,13 +4839,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
     toast('🎉 ' + m.name + ' 소원권 1장 받았어요!');
   }
   function updateWishText(id, raw) {
-    if (!stickerGuard()) return;
-    var ticket = (state.todos || []).filter(function (t) { return t && t.id === id; })[0];
-    if (!ticket) return;
+    /* 🔓 소원을 적는 일은 잠그지 않아요 (소원권 행(wish_*)만 대상으로 좁힙니다) */
+    var ticket = (state.todos || []).filter(function (t) { return t && t.id === id && String(t.memberId || '').indexOf('wish_') === 0; })[0];
+    if (!ticket) return false;
     var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 40);
-    if ((ticket.text || '') === text) return;
+    if ((ticket.text || '') === text) return false;
     ticket.text = text;
     commit({ t: 'todo-upd', id: ticket.id, text: text, memberId: ticket.memberId });
+    return true;
   }
   function setWishDone(id, done) {
     if (!stickerGuard()) return;
@@ -4856,6 +4871,118 @@ html[data-skin="meonjak"] .craft-only{display:none}
     renderStickerSummary();
     toast('소원권을 지웠어요');
   }
+
+  /* ================= 🌞 하루 올클리어 =================
+     그날 할 일이 1개 이상 있고 모두 끝나면 그날 1개 (같은 날은 꼭 한 번만)
+     10개를 모으면 소원권 1장 + 칸은 0으로 돌아가 다음 10개를 모읍니다
+     시트 '가족할일' 탭에 sys 행으로 남깁니다 (기존 열 구조 그대로)
+       oclear-total-{아이}        : 지금까지 모은 총 개수 (text: oclear|count|아이|개수)
+       oclear-{아이}-{YYYY-MM-DD} : 그날 도장 (중복 적립 방지, 최근 7일만 보관) */
+  var OLCLEAR_MAX = 10;
+  var OLCLEAR_TOTAL_ID = 'oclear-total-';
+  var OLCLEAR_DAY_ID = 'oclear-';
+  var OLCLEAR_KEEP_DAYS = 7;
+  var OLCLEAR_ICON = '🪙';
+
+  function olclearTotalRow(kidId) {
+    var want = OLCLEAR_TOTAL_ID + kidId;
+    return (state.todos || []).filter(function (t) { return t && String(t.id) === want; })[0] || null;
+  }
+  function olclearTotal(kidId) {
+    var row = olclearTotalRow(kidId);
+    var m = row ? String(row.text == null ? '' : row.text).match(/(\d+)\s*$/) : null;
+    var n = m ? Number(m[1]) : 0;
+    return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  /* 지금 칸에 보이는 개수 (10개를 채우면 0부터 다시) */
+  function olclearCount(kidId) { return olclearTotal(kidId) % OLCLEAR_MAX; }
+  function olclearDayId(kidId, date) { return OLCLEAR_DAY_ID + kidId + '-' + date; }
+  function olclearHasDay(kidId, date) {
+    var want = olclearDayId(kidId, date);
+    return (state.todos || []).some(function (t) { return t && String(t.id) === want; });
+  }
+  /* 오래된 도장은 지워 시트 행이 계속 늘지 않게 합니다 (총 개수는 따로 남습니다) */
+  function olclearPruneDays(kidId) {
+    var base = parseDateKey(todayKey());
+    if (!base) return;
+    var keepFrom = dateKeyOf(new Date(base.getFullYear(), base.getMonth(), base.getDate() - (OLCLEAR_KEEP_DAYS - 1)));
+    var re = new RegExp('^' + OLCLEAR_DAY_ID + kidId + '-(\\d{4}-\\d{2}-\\d{2})$');
+    var drop = [];
+    (state.todos || []).forEach(function (t) {
+      if (!t) return;
+      var m = String(t.id || '').match(re);
+      if (m && m[1] < keepFrom) drop.push(t.id);
+    });
+    if (!drop.length) return;
+    state.todos = state.todos.filter(function (t) { return !(t && drop.indexOf(t.id) >= 0); });
+    drop.forEach(function (id) { addPendingOp({ t: 'todo-del', id: id }); });
+  }
+  function awardDailyAllClear(kidId) {
+    if (EVO_KIDS.indexOf(kidId) < 0) return null;
+    var info = coinInfo(kidId);
+    if (!info.total || !info.full) return null;
+    var date = todayKey();
+    if (olclearHasDay(kidId, date)) return null;
+    var name = memberName(kidId);
+
+    var total = olclearTotal(kidId) + 1;
+    var tail = 'oclear|count|' + kidId + '|' + total;
+    var totalId = OLCLEAR_TOTAL_ID + kidId;
+    var totalRow = olclearTotalRow(kidId);
+    if (totalRow) {
+      totalRow.text = tail;
+      totalRow.done = true;
+      addPendingOp({ t: 'todo-upd', id: totalId, text: tail, memberId: 'sys', todo: { id: totalId, memberId: 'sys', text: tail, done: true } });
+    } else {
+      var row = { id: totalId, memberId: 'sys', text: tail, done: true };
+      state.todos.push(row);
+      addPendingOp({ t: 'todo-add', todo: row });
+    }
+
+    var mark = { id: olclearDayId(kidId, date), memberId: 'sys', text: 'oclear|' + kidId + '|' + date, done: true };
+    state.todos.push(mark);
+    addPendingOp({ t: 'todo-add', todo: mark });
+
+    var reward = total % OLCLEAR_MAX === 0;
+    if (reward) {
+      var wishId = 'wish-' + kidId + '-oclear-' + (total / OLCLEAR_MAX);
+      if (!(state.todos || []).some(function (t) { return t && String(t.id) === wishId; })) {
+        var ticket = { id: wishId, memberId: 'wish_' + kidId, text: '', done: false };
+        state.todos.push(ticket);
+        addPendingOp({ t: 'todo-add', todo: ticket });
+      }
+    }
+
+    olclearPruneDays(kidId);
+    commit();
+    renderStickers();
+    renderStickerSummary();
+    return { name: name, count: total % OLCLEAR_MAX, total: total, reward: reward };
+  }
+  /* 다른 기기에서 끝냈거나 새로 연 화면에서도 오늘 몫을 빠뜨리지 않도록 */
+  function sweepDailyAllClear() {
+    var out = null;
+    EVO_KIDS.forEach(function (kidId) {
+      var r = awardDailyAllClear(kidId);
+      if (r) out = r;
+    });
+    return out;
+  }
+  function olclearPanelHtml(kidId) {
+    var name = memberName(kidId);
+    var count = olclearCount(kidId);
+    var slots = '';
+    for (var i = 0; i < OLCLEAR_MAX; i++) {
+      var on = i < count;
+      slots += '<i class="olclear-slot' + (on ? ' on' : '') + '" aria-hidden="true">' + (on ? OLCLEAR_ICON : '') + '</i>';
+    }
+    return '<div class="olclear-panel">' +
+      '<div class="olclear-head"><span class="olclear-title">🌞 하루 올클리어</span><span class="olclear-count">' + count + ' / ' + OLCLEAR_MAX + '</span></div>' +
+      '<div class="olclear-slots" role="img" aria-label="' + esc(name) + ' 하루 올클리어 ' + count + ' / ' + OLCLEAR_MAX + '">' + slots + '</div>' +
+      '<div class="olclear-hint">오늘 할 일을 다 끝내면 1개 · 10개를 모으면 🎟️ 소원권 1장</div>' +
+      '</div>';
+  }
+
   function renderStickerSummary() {
     var host = $('#stickerSummary');
     if (!host) return;
@@ -4865,7 +4992,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
       return '<div class="dex-row"><div class="dex-body"><div class="dex-top">' +
         '<span class="dex-name">' + esc(kid.emoji) + ' ' + esc(kid.name) + '</span>' +
         '<span class="dex-badge">⭐ ' + stickerCount(kid.id) + '/' + STICKER_MAX + '</span></div>' +
-        '<div class="dex-meta">소원권 ' + tickets.length + '장 (사용 ' + tickets.filter(function (t) { return t.done; }).length + '장)</div></div></div>';
+        '<div class="dex-meta">소원권 ' + tickets.length + '장 (사용 ' + tickets.filter(function (t) { return t.done; }).length + '장) · 🌞 올클리어 ' + olclearCount(kid.id) + '/' + OLCLEAR_MAX + '</div></div></div>';
     }).join('');
   }
 
@@ -5693,6 +5820,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
 
   /* ---------------------------- 전체 그리기 ---------------------------- */
   function renderAll() {
+    // 🌞 오늘 할 일을 이미 다 끝낸 상태로 화면을 열었어도 오늘 몫을 빠뜨리지 않습니다
+    sweepDailyAllClear();
     renderClock();
     renderWeather();
     renderCalendar();
@@ -6057,9 +6186,22 @@ html[data-skin="meonjak"] .craft-only{display:none}
       togOp.todo = { id: t.id, memberId: t.memberId, text: t.text, done: t.done };
     }
     commit(togOp);
+    var clear = awardDailyAllClear(t.memberId);
     refreshTodoArea();
     if (t.done) celebrateTodoCheck(t.memberId);
     var msg = evoToast(t.memberId, evo);
+    if (!msg && clear) {
+      msg = clear.reward
+        ? '🎉 ' + clear.name + ' 올클리어 10개! 소원권 1장 받았어요 🎟️'
+        : '🌞 ' + clear.name + ' 오늘 할 일 올클리어! +1 (' + clear.count + '/' + OLCLEAR_MAX + ')';
+      evoChime('up');
+    } else if (msg && clear && clear.reward) {
+      /* 진화·레벨업 안내가 먼저 떴을 땐 잠시 뒤에 소원권 소식을 한 번 더 알려 줍니다 */
+      setTimeout(function () {
+        toast('🎉 ' + clear.name + ' 올클리어 10개! 소원권 1장 받았어요 🎟️');
+        evoChime('up');
+      }, 2400);
+    }
     if (!msg && t.done) {
       if (isKid) {
         var cfg = skinCfg();
@@ -6363,7 +6505,6 @@ html[data-skin="meonjak"] .craft-only{display:none}
     else if (kind === 'shop') toggleShop(el.getAttribute('data-id'));
     else if (kind === 'lib') toggleLibrary(el.getAttribute('data-id'));
     else if (el.getAttribute('data-wish-input')) {
-      if (!stickerUnlocked) { toast('🔒 수정을 누르면 바꿀 수 있어요'); return; }
       updateWishText(el.getAttribute('data-wish-input'), el.value);
     }
   });
@@ -6388,6 +6529,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
   });
 
   document.addEventListener('keydown', function (e) {
+    var tgt = e.target;
+    /* ✏️ 소원 적기 칸: 엔터를 누르면 바로 저장하고 키보드를 닫습니다 */
+    if (tgt && tgt.getAttribute && tgt.getAttribute('data-wish-input') && e.key === 'Enter') {
+      e.preventDefault();
+      if (updateWishText(tgt.getAttribute('data-wish-input'), tgt.value)) toast('소원을 저장했어요 ✏️');
+      try { tgt.blur(); } catch (err) {}
+      return;
+    }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && document.activeElement && document.activeElement.id === 'letterText') {
       e.preventDefault();
       sendLetter();

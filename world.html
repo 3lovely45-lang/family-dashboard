@@ -620,7 +620,8 @@ html[data-resolved="night"] .wish-tray{border-color:rgba(190,220,250,.24)}
 .wish-row button{border:1.4px solid var(--line);border-radius:6px;background:var(--paper-2);font-size:12px;font-weight:900;cursor:pointer;padding:2px 4px;line-height:1.2}
 .wish-used-toggle{font-size:12px;font-weight:800;color:var(--ink-faint);background:transparent;border:0;cursor:pointer;padding:3px 0 0}
 .wish-empty{font-size:12.5px;font-weight:700;color:var(--ink-faint);padding:4px 0 1px}
-.sticker-locked .slot,.sticker-locked .sticker-actions button,.sticker-locked .sticker-claim,.sticker-locked .wish-row button{pointer-events:none;opacity:.72}
+.sticker-locked .slot,.sticker-locked .sticker-actions button,.sticker-locked .wish-row button{pointer-events:none;opacity:.72}
+/* 🎁 소원권 받기 버튼은 잠그지 않아요 — 아이들이 🔒 수정 없이 바로 눌러 받습니다 */
 /* ✏️ 소원을 적는 칸은 잠그지 않아요 — 아이들이 🔒 수정 없이 바로 적고 저장합니다 */
 .sticker-locked .wish-row input[data-wish-input]{pointer-events:auto;opacity:1;cursor:text;background:#FFFCF2;box-shadow:inset 0 0 0 1.5px #F1E2C0}
 .sticker-locked .wish-row input[data-wish-input]:focus{outline:none;box-shadow:inset 0 0 0 1.5px #E9C883}
@@ -1785,7 +1786,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-05-v12';
+  var APP_BUILD_ID = '2026-12-05-v13';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -4840,8 +4841,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
     renderStickerSummary();
     return m.stars;
   }
+  /* 🎁 소원권 받기는 잠그지 않아요 — 스티커 5개를 채웠으면 아이가 바로 눌러 받습니다. */
   function claimWish(kidId) {
-    if (!stickerGuard()) return;
     var m = memberById(kidId);
     if (!m) return;
     if (stickerCount(kidId) < STICKER_MAX) { toast('칭찬 스티커 5개를 모으면 소원권을 받을 수 있어요'); return; }
@@ -6347,7 +6348,6 @@ html[data-skin="meonjak"] .craft-only{display:none}
         else toast('⭐ 칭찬 스티커를 붙였어요 (' + after + '/' + STICKER_MAX + ')');
         break;
       case 'wish-claim':
-        if (!stickerUnlocked) { toast('🔒 수정을 누르면 소원권을 받을 수 있어요'); return; }
         claimWish(el.getAttribute('data-kid'));
         break;
       case 'wish-use':

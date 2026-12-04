@@ -3262,9 +3262,9 @@
     }
 
     /* 잠겨 있을 땐 별·소원권은 그대로 빛나고, 바꾸는 버튼만 손을 받지 않아요 */
+    /* 🎁 소원권 받기 버튼은 잠그지 않아요 — 아이들이 🔒 수정 없이 바로 눌러 받습니다 */
     #stickerSection.locked .sticker-slot,
     #stickerSection.locked .sticker-btn,
-    #stickerSection.locked .sticker-claim,
     #stickerSection.locked .wish-use,
     #stickerSection.locked .wish-del,
     #stickerSection.locked .wish-restore {
@@ -3284,12 +3284,6 @@
       opacity: 1;
       pointer-events: auto;
       cursor: pointer;
-    }
-
-    #stickerSection.locked .sticker-claim {
-      opacity: 0.55;
-      animation: none;
-      box-shadow: none;
     }
 
     #stickerSection.locked .sticker-slot:active {
@@ -5444,7 +5438,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-05-v12';
+    const APP_BUILD_ID = '2026-12-05-v13';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -6956,8 +6950,9 @@
       return count;
     }
 
+    // 🎁 소원권 받기는 잠그지 않아요 — 스티커 5개를 채웠으면 아이가 바로 눌러 받습니다.
+    //    (다른 잠금 동작은 그대로 stickerEditGuard()로 막혀 있습니다)
     function claimWishTicket(kidId) {
-      if (!stickerEditGuard()) return;
       const m = state.members.find(x => x && x.id === kidId);
       if (!m) return;
       if (stickerCount(kidId) < STICKER_MAX) {
@@ -7303,9 +7298,11 @@
       }
       if (!section) return;
       section.classList.toggle('locked', !stickerEditUnlocked);
-      section.querySelectorAll('.sticker-slot, .sticker-btn, .sticker-claim, .wish-use, .wish-del, .wish-restore, .wish-memo-ok, .wish-memo-input').forEach(el => {
+      section.querySelectorAll('.sticker-slot, .sticker-btn, .wish-use, .wish-del, .wish-restore, .wish-memo-ok, .wish-memo-input').forEach(el => {
         el.disabled = !stickerEditUnlocked;
       });
+      // 🎁 소원권 받기는 잠금 상태에서도 언제나 누를 수 있어요 (스티커 5개를 채운 뒤 1장 받기)
+      section.querySelectorAll('.sticker-claim').forEach(el => { el.disabled = false; });
       // 📜 사용한 소원권 목록은 잠금 상태에서도 펼쳐서 구경할 수 있어요 (되돌리기·삭제만 잠금 보호)
       section.querySelectorAll('.wish-used-toggle').forEach(el => { el.disabled = false; });
       // ✏️ 소원 적기 칸은 잠금 상태에서도 언제나 열려 있어요 (입력·저장 가능)
@@ -7401,7 +7398,6 @@
           claim.className = 'sticker-claim';
           claim.textContent = '🎁 5개 완성! 소원권 받기';
           claim.addEventListener('click', () => {
-            if (!stickerEditGuard()) return;
             claimWishTicket(kidId);
           });
           claimSlot.appendChild(claim);

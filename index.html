@@ -5444,7 +5444,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-05-v11';
+    const APP_BUILD_ID = '2026-12-05-v12';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -5588,6 +5588,16 @@
     const WASH_LAST_KIDS = ['dohyun', 'ihyun'];
     const WASH_LAST_IDS = ['t-d3', 't-i3'];
     const WASH_LAST_TEXT = '씻고 양치하기';
+
+    // 🌅 매일 자정에 체크가 풀리는 고정 하루 할 일 (영양제·코세척)
+    //    시트에 없으면 새로 넣고, 찍고 지워도 다음에 다시 사라지지 않게 아이디를 고정해 둡니다
+    const DAILY_FIXED_TODOS = [
+      { id: 'daily-dohyun-nutrient', memberId: 'dohyun', text: '영양제먹기' },
+      { id: 'daily-dohyun-nosesalt', memberId: 'dohyun', text: '코세척하기' },
+      { id: 'daily-ihyun-nutrient', memberId: 'ihyun', text: '영양제먹기' },
+      { id: 'daily-ihyun-help', memberId: 'ihyun', text: '다른사람 도와주기' }
+    ];
+
     function isWashTodo(t) {
       if (!t) return false;
       const id = String(t.id == null ? '' : t.id);
@@ -5659,6 +5669,19 @@
       }
       homeworkTodosFor(today, dow).forEach(item => {
         if (!have[item.id]) { kept.push(item); changed = true; }
+      });
+      // 🌅 영양제·코세척 같은 고정 하루 할 일도 빠지지 않게 채워 넣습니다
+      //    (같은 이름의 할 일을 이미 적어 두었으면 중복으로 넣지 않아요)
+      const normText = txt => String(txt == null ? '' : txt).replace(/\s+/g, '');
+      DAILY_FIXED_TODOS.forEach(item => {
+        if (have[item.id]) return;
+        const key = normText(item.text);
+        const same = kept.some(t => t && t.memberId === item.memberId && normText(t.text) === key);
+        if (same) return;
+        const rec = { id: item.id, memberId: item.memberId, text: item.text, done: false };
+        kept.push(rec);
+        have[item.id] = true;
+        changed = true;
       });
       // 새로 붙은 오늘 숙제까지 반영한 뒤 '씻고 양치하기'를 맨 끝으로 보냅니다
       const washOrder = moveWashTodosLast(kept);
@@ -8404,9 +8427,9 @@
     //  기준점(마커)은 state.todos 안에 { id:'sys-daily-todo-reset', memberId:'sys', text:<오늘 날짜> }
     //  로 저장해, 아빠·엄마·아이 태블릿이 같은 시트를 보면서도 하루에 한 번만 리셋되게 합니다.
     const DAILY_RESET_MARKER_ID = 'sys-daily-todo-reset';
-    const DAILY_RESET_IDS = ['t-d3', 't-i3'];
-    // 띄어쓰기가 달라도 같은 할 일로 봅니다 ('씻고 양치 하기' 등)
-    const DAILY_RESET_TEXT_KEYS = ['씻고양치하기'];
+    const DAILY_RESET_IDS = ['t-d3', 't-i3', 'daily-dohyun-nutrient', 'daily-dohyun-nosesalt', 'daily-ihyun-nutrient', 'daily-ihyun-help'];
+    // 띄어쓰기가 달라도 같은 할 일로 봅니다 ('씻고 양치 하기', '영양제 먹기' 등)
+    const DAILY_RESET_TEXT_KEYS = ['씻고양치하기', '영양제먹기', '코세척하기', '다른사람도와주기'];
     const DAILY_ZERO = '\u200B';
     const DAILY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -8469,7 +8492,7 @@
       saveState({ t: 'daily-todo-reset', date: today, markerText: marker.text });
       checkAppaExercisePenalty();
       renderTodos();
-      if (cleared) showToast('🌅 날이 바뀌어서 양치 할 일을 새로 시작해요');
+      if (cleared) showToast('🌅 날이 바뀌어서 하루 할 일(영양제·양치)을 새로 시작해요');
       return true;
     }
 

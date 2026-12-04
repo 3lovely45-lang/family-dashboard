@@ -3716,6 +3716,18 @@
       text-decoration: line-through;
     }
 
+    .wish-used-date {
+      flex-shrink: 0;
+      border: 1px solid #E3D8C0;
+      background: #FFFDF6;
+      border-radius: 999px;
+      padding: 1px 7px;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #9A8A6C;
+      white-space: nowrap;
+    }
+
     .wish-restore {
       border: none;
       background: transparent;
@@ -5438,7 +5450,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-05-v13';
+    const APP_BUILD_ID = '2026-12-05-v14';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -6903,7 +6915,10 @@
     const WISH_PREFIX = 'wish_';
     const WISH_FALLBACK_TEXT = '소원권';
     const WISH_PLACEHOLDER = '소원을 적어보세요 (예: 치킨 먹기)';
-    const wishUsedOpen = { dohyun: false, ihyun: false };
+    // 사용한 소원권 목록은 기본으로 펼쳐 둡니다 (언제 썼는지 바로 보이게)
+    const wishUsedOpen = { dohyun: true, ihyun: true };
+    // 사용한 소원권은 시트 text 필드 끝에 ' (12/5 사용)' 처럼 날짜를 남깁니다
+    const WISH_USED_SUFFIX_RE = /\s*\((\d{1,2})\/(\d{1,2})\s*사용\)\s*$/;
 
     function wishMemberId(kidId) {
       return WISH_PREFIX + kidId;
@@ -6922,9 +6937,28 @@
       return Math.max(0, Math.min(STICKER_MAX, Math.floor(n)));
     }
 
+    // text 끝의 ' (M/D 사용)' 표기를 떼어 내고 { base, date } 로 나눕니다 (기존 날짜 없는 소원권도 그대로)
+    function wishParts(ticket) {
+      const raw = ticket && typeof ticket.text === 'string' ? ticket.text : '';
+      const hit = raw.match(WISH_USED_SUFFIX_RE);
+      return {
+        base: raw.replace(WISH_USED_SUFFIX_RE, '').trim(),
+        date: hit ? (hit[1] + '/' + hit[2]) : ''
+      };
+    }
+
+    function wishUsedDate(ticket) {
+      return wishParts(ticket).date;
+    }
+
+    // 오늘 날짜(한국 시간)를 '12/5 사용' 으로
+    function wishStampToday() {
+      const kst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul' }));
+      return (kst.getMonth() + 1) + '/' + kst.getDate() + ' 사용';
+    }
+
     function wishLabel(ticket) {
-      const text = ticket && typeof ticket.text === 'string' ? ticket.text.trim() : '';
-      return text || WISH_FALLBACK_TEXT;
+      return wishParts(ticket).base || WISH_FALLBACK_TEXT;
     }
 
     function addWishTicket(kidId) {
@@ -6984,8 +7018,21 @@
       if (!stickerEditGuard()) return;
       const ticket = state.todos.find(x => x && x.id === id);
       if (!ticket) return;
+      const parts = wishParts(ticket);
+      // 사용할 때는 원래 소원 글 끝에 사용 날짜를 붙이고, 되돌릴 때는 그 표기를 떼어 원래 글로 복원합니다
+      const text = done
+        ? (parts.base ? parts.base + ' (' + wishStampToday() + ')' : '(' + wishStampToday() + ')')
+        : parts.base;
       ticket.done = !!done;
+      if (text !== (ticket.text || '')) {
+        ticket.text = text;
+        saveState({ t: 'todo-upd', id: ticket.id, text: text, memberId: ticket.memberId });
+      }
       saveState({ t: 'todo-tog', id: ticket.id, done: ticket.done });
+      if (done) {
+        const kidId = String(ticket.memberId || '').slice(WISH_PREFIX.length);
+        if (kidId) wishUsedOpen[kidId] = true;
+      }
       renderStickers();
     }
 
@@ -7498,6 +7545,10 @@
               const textEl = document.createElement('span');
               textEl.className = 'wish-used-text';
               textEl.textContent = wishLabel(ticket);
+              const usedDate = wishUsedDate(ticket);
+              const dateEl = document.createElement('span');
+              dateEl.className = 'wish-used-date';
+              dateEl.textContent = usedDate + ' 사용';
               const restore = document.createElement('button');
               restore.type = 'button';
               restore.className = 'wish-restore';
@@ -7514,6 +7565,7 @@
               del.setAttribute('aria-label', '소원권 삭제');
               del.addEventListener('click', () => deleteWishTicket(ticket.id));
               row.appendChild(textEl);
+              if (usedDate) row.appendChild(dateEl);
               row.appendChild(restore);
               row.appendChild(del);
               list.appendChild(row);

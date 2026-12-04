@@ -627,6 +627,7 @@ html[data-resolved="night"] .wish-tray{border-color:rgba(190,220,250,.24)}
 .sticker-locked .wish-row input[data-wish-input]:focus{outline:none;box-shadow:inset 0 0 0 1.5px #E9C883}
 .wish-done{opacity:.6}
 .wish-done span{text-decoration:line-through}
+.wish-used-date{flex-shrink:0;border:1px solid var(--line);border-radius:999px;padding:0 6px;font-size:10px;font-weight:900;color:var(--ink-faint);white-space:nowrap;text-decoration:none}
 
 /* ---------------- 🌞 하루 올클리어 ---------------- */
 .olclear-panel{margin-top:5px;padding:5px 7px;border:2px dashed var(--line);border-radius:10px;background:#FFFBF0}
@@ -1786,7 +1787,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-05-v13';
+  var APP_BUILD_ID = '2026-12-05-v14';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -2074,7 +2075,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     return false;
   }
   var screenUnlocked = { dohyun: false, ihyun: false };
-  var wishUsedOpen = { dohyun: false, ihyun: false };
+  var wishUsedOpen = { dohyun: true, ihyun: true };
   var wishMemoId = '';   /* 사용 메모를 적는 중인 소원권 id */
   var letterFrom = '아빠';
   var letterTo = LETTER_TO_ALL;
@@ -3940,9 +3941,19 @@ html[data-skin="meonjak"] .craft-only{display:none}
   function wishTickets(kidId) {
     return (state.todos || []).filter(function (t) { return t && t.memberId === 'wish_' + kidId; });
   }
+  /* text 끝의 ' (M/D 사용)' 표기를 떼어 내고 { base, date } 로 나눕니다 */
+  var WISH_USED_SUFFIX_RE = /\s*\((\d{1,2})\/(\d{1,2})\s*사용\)\s*$/;
+  function wishParts(t) {
+    var raw = t && typeof t.text === 'string' ? t.text : '';
+    var hit = raw.match(WISH_USED_SUFFIX_RE);
+    return { base: raw.replace(WISH_USED_SUFFIX_RE, '').trim(), date: hit ? (hit[1] + '/' + hit[2]) : '' };
+  }
+  function wishStampToday() {
+    var kst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul' }));
+    return (kst.getMonth() + 1) + '/' + kst.getDate() + ' 사용';
+  }
   function wishLabel(t) {
-    var text = t && typeof t.text === 'string' ? t.text.trim() : '';
-    return text || '소원권';
+    return wishParts(t).base || '소원권';
   }
   function kidTodos(kidId) {
     return (state.todos || []).filter(function (t) { return isVisibleMemberTodo(t, kidId); });
@@ -4817,7 +4828,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
               : '아직 소원권이 없어요 · 스티커 5개를 모아 보세요') + '</div>') +
             (used.length ? '<button type="button" class="wish-used-toggle" data-act="wish-used" data-kid="' + kidId + '">사용한 소원권 ' + used.length + '장 ' + (open ? '접기' : '보기') + '</button>' +
               (open ? used.map(function (t) {
+                var usedDate = wishParts(t).date;
                 return '<div class="wish-row wish-done"><span style="flex:1;font-size:10.5px;font-weight:800;color:var(--ink-faint)">🎉 ' + esc(wishLabel(t)) + '</span>' +
+                  (usedDate ? '<span class="wish-used-date">' + esc(usedDate) + ' 사용</span>' : '') +
                   '<button type="button" data-act="wish-restore" data-id="' + esc(t.id) + '">되돌리기</button></div>';
               }).join('') : '') : '') +
           '</div>' +
@@ -4876,8 +4889,21 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!stickerGuard()) return;
     var ticket = (state.todos || []).filter(function (t) { return t && t.id === id; })[0];
     if (!ticket) return;
+    var parts = wishParts(ticket);
+    /* 사용할 때는 소원 글 끝에 사용 날짜를 붙이고, 되돌릴 때는 그 표기를 떼어 원래 글로 복원합니다 */
+    var text = done
+      ? (parts.base ? parts.base + ' (' + wishStampToday() + ')' : '(' + wishStampToday() + ')')
+      : parts.base;
     ticket.done = !!done;
+    if (text !== (ticket.text || '')) {
+      ticket.text = text;
+      commit({ t: 'todo-upd', id: ticket.id, text: text, memberId: ticket.memberId });
+    }
     commit({ t: 'todo-tog', id: ticket.id, done: ticket.done });
+    if (done) {
+      var kidId = String(ticket.memberId || '').slice('wish_'.length);
+      if (kidId) wishUsedOpen[kidId] = true;
+    }
     renderStickers();
     renderDexes();
     renderStickerSummary();

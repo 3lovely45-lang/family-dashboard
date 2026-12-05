@@ -1790,7 +1790,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-05-v15';
+  var APP_BUILD_ID = '2026-12-05-v16';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -2315,13 +2315,46 @@ html[data-skin="meonjak"] .craft-only{display:none}
     } catch (e) { return false; }
   }
 
+  /* ===== 📅 수동 일정(events) 보호 =====
+     시트 동기화 스크립트(Code.gs)는 일정(events)을 아직 저장도, 돌려주지도 않습니다.
+     그래서 GET 응답에는 events 가 없는데, 예전에는 그걸 '빈 목록'으로 보고 덮어써서
+     다른 항목을 하나 올릴 때마다 이 기기의 일정이 지워졌습니다.
+     → 서버가 일정을 안 돌려주면 이 기기의 일정을 그대로 이어 쓰고, 돌려주면 id 로 합칩니다. */
+  var EVENT_TOMBSTONE_KEY = 'family_world_mario_deleted_events_v1';
+  var EVENT_TOMBSTONE_MAX = 300;
+
+  function eventTombstones() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(EVENT_TOMBSTONE_KEY) || '[]');
+      if (!Array.isArray(arr)) return [];
+      return arr.filter(function (x) { return typeof x === 'string'; });
+    } catch (e) { return []; }
+  }
+
+  function mergeEventLists(serverEvents, localEvents) {
+    var dead = {};
+    eventTombstones().forEach(function (id) { dead[id] = true; });
+    var out = [], seen = {};
+    function push(ev) {
+      if (!ev || typeof ev !== 'object' || ev.id == null) return;
+      var key = String(ev.id);
+      if (dead[key] || seen[key]) return;
+      seen[key] = true;
+      out.push(JSON.parse(JSON.stringify(ev)));
+    }
+    (Array.isArray(serverEvents) ? serverEvents : []).forEach(push);
+    (Array.isArray(localEvents) ? localEvents : []).forEach(push);
+    return out;
+  }
+
   function syncBaseFromServer(data) {
     var base = {};
     try { base = JSON.parse(JSON.stringify(data || {})); } catch (e) { base = {}; }
     if (!base.tagline) base.tagline = state.tagline;
     base.members = (Array.isArray(base.members) && base.members.length) ? base.members : JSON.parse(JSON.stringify(state.members || []));
     base.logs = Array.isArray(base.logs) ? base.logs : [];
-    base.events = Array.isArray(base.events) ? base.events : [];
+    /* 서버가 일정을 안 돌려주면(지금 시트 구조) 이 기기의 일정을 그대로 이어 씁니다 */
+    base.events = mergeEventLists(base.events, state.events);
     base.calendarEvents = filterCalendarEvents(base.calendarEvents);
     base.screenTime = { dohyun: 0, ihyun: 0 };
     var st = (data && data.screenTime && typeof data.screenTime === 'object') ? data.screenTime : (state.screenTime || {});
@@ -2596,7 +2629,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
         if (pendingOps.length) { pushDirty = true; schedulePush(); }
         // 이 사이에 이 폰에서 값을 고쳤다면 방금 받은 옛 내용으로 덮어쓰지 않아요
         if (lastMutationAt > startedAt) return;
-        state = normalizeState(data);
+        /* 서버가 일정(events)을 안 돌려줘도 이 기기의 일정을 지우지 않도록 합쳐서 반영합니다 */
+        var pulled = Object.assign({}, data, { events: mergeEventLists(data && data.events, state.events) });
+        state = normalizeState(pulled);
         saveLocal();
         // ⏳ 새 일요일이 지났으면 이번 주 사용시간을 0으로 (기준점만 없으면 조용히 시드)
         checkScreenWeekReset();

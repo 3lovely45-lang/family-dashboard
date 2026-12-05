@@ -620,8 +620,10 @@ html[data-resolved="night"] .wish-tray{border-color:rgba(190,220,250,.24)}
 .wish-row button{border:1.4px solid var(--line);border-radius:6px;background:var(--paper-2);font-size:12px;font-weight:900;cursor:pointer;padding:2px 4px;line-height:1.2}
 .wish-used-toggle{font-size:12px;font-weight:800;color:var(--ink-faint);background:transparent;border:0;cursor:pointer;padding:3px 0 0}
 .wish-empty{font-size:12.5px;font-weight:700;color:var(--ink-faint);padding:4px 0 1px}
-.sticker-locked .slot,.sticker-locked .sticker-actions button,.sticker-locked .wish-row button{pointer-events:none;opacity:.72}
+.sticker-locked .slot,.sticker-locked .sticker-actions button,.sticker-locked .wish-row button:not([data-act="wish-use"]):not([data-act="wish-restore"]){pointer-events:none;opacity:.72}
 /* 🎁 소원권 받기 버튼은 잠그지 않아요 — 아이들이 🔒 수정 없이 바로 눌러 받습니다 */
+/* 🎟️ 소원권 [사용]·[되돌리기]도 잠그지 않아요 — 🔒 수정 없이 바로 누릅니다 (✕ 삭제만 잠금) */
+.sticker-locked .wish-row button[data-act="wish-use"],.sticker-locked .wish-row button[data-act="wish-restore"]{pointer-events:auto;opacity:1;cursor:pointer}
 /* ✏️ 소원을 적는 칸은 잠그지 않아요 — 아이들이 🔒 수정 없이 바로 적고 저장합니다 */
 .sticker-locked .wish-row input[data-wish-input]{pointer-events:auto;opacity:1;cursor:text;background:#FFFCF2;box-shadow:inset 0 0 0 1.5px #F1E2C0}
 .sticker-locked .wish-row input[data-wish-input]:focus{outline:none;box-shadow:inset 0 0 0 1.5px #E9C883}
@@ -1179,7 +1181,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
   .wish-memo[hidden]{display:none}
   .wish-memo input{flex:1 1 120px;min-width:0;font:inherit;font-size:12px;padding:3px 7px;border:2px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
   .wish-memo button{font:inherit;font-size:11.5px;font-weight:900;padding:3px 8px;border:2px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer}
-  .sticker-locked .wish-memo button,.sticker-locked .wish-memo input{pointer-events:none;opacity:.7}
+  /* 🎟️ 사용 메모 칸도 잠그지 않아요 — 🔒 수정 없이 [사용]을 누르면 바로 적고 저장합니다 */
+  .sticker-locked .wish-memo button,.sticker-locked .wish-memo input{pointer-events:auto;opacity:1}
 </style>
 </head>
 <body>
@@ -1623,7 +1626,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     <section class="view" id="view-sticker" aria-label="칭찬 스티커">
       <div class="view-head">
         <h2 class="view-title">⭐ 칭찬 스티커 · 소원권</h2>
-        <span class="view-sub">스티커 5개를 모으면 소원권 한 장 · ✏️ 소원은 🔒 없이 바로 적을 수 있어요</span>
+        <span class="view-sub">스티커 5개를 모으면 소원권 한 장 · ✏️ 소원 적기와 🎟️ 사용은 🔒 없이 바로</span>
         <button class="chip-btn" type="button" data-act="sticker-lock" aria-pressed="false" style="margin-left:auto">🔒 수정</button>
       </div>
       <div class="view-grid two">
@@ -1787,7 +1790,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-05-v14';
+  var APP_BUILD_ID = '2026-12-05-v15';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -4819,7 +4822,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
                 '<button type="button" data-act="wish-use" data-id="' + esc(t.id) + '">사용</button>' +
                 '<button type="button" data-act="wish-del" data-id="' + esc(t.id) + '">✕</button></div>' +
                 '<div class="wish-memo"' + (openMemo ? '' : ' hidden') + '>' +
-                  '<input type="text" data-wish-memo="' + esc(t.id) + '" maxlength="40" value="' + esc(t.text || '') + '" placeholder="어떤 소원이었는지 한 줄 (비워도 돼요)" aria-label="사용한 소원 메모"' + (stickerUnlocked ? '' : ' readonly') + ' />' +
+                  '<input type="text" data-wish-memo="' + esc(t.id) + '" maxlength="40" value="' + esc(t.text || '') + '" placeholder="어떤 소원이었는지 한 줄 (비워도 돼요)" aria-label="사용한 소원 메모" />' +
                   '<button type="button" data-act="wish-memo-ok" data-id="' + esc(t.id) + '">사용 완료</button>' +
                   '<button type="button" data-act="wish-memo-cancel" data-id="' + esc(t.id) + '">취소</button>' +
                 '</div>';
@@ -4885,9 +4888,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
     commit({ t: 'todo-upd', id: ticket.id, text: text, memberId: ticket.memberId });
     return true;
   }
+  /* 🎟️ 사용·되돌리기는 잠그지 않아요 (소원권 행(wish_*)만 대상으로 좁혀 다른 항목은 그대로 잠금) */
   function setWishDone(id, done) {
-    if (!stickerGuard()) return;
-    var ticket = (state.todos || []).filter(function (t) { return t && t.id === id; })[0];
+    var ticket = (state.todos || []).filter(function (t) { return t && t.id === id && String(t.memberId || '').indexOf('wish_') === 0; })[0];
     if (!ticket) return;
     var parts = wishParts(ticket);
     /* 사용할 때는 소원 글 끝에 사용 날짜를 붙이고, 되돌릴 때는 그 표기를 떼어 원래 글로 복원합니다 */
@@ -6377,14 +6380,13 @@ html[data-skin="meonjak"] .craft-only{display:none}
         claimWish(el.getAttribute('data-kid'));
         break;
       case 'wish-use':
-        if (!stickerUnlocked) { toast('🔒 수정을 누르면 소원권을 쓸 수 있어요'); return; }
+        /* 🎟️ 소원권 사용은 잠그지 않아요 */
         wishMemoId = el.getAttribute('data-id');
         renderStickers();
         var memoInput = document.querySelector('[data-wish-memo="' + wishMemoId + '"]');
         if (memoInput) { try { memoInput.focus(); memoInput.select(); } catch (e) {} }
         break;
       case 'wish-memo-ok': {
-        if (!stickerUnlocked) { toast('🔒 수정을 누르면 소원권을 쓸 수 있어요'); return; }
         var wishId = el.getAttribute('data-id');
         var memoEl = document.querySelector('[data-wish-memo="' + wishId + '"]');
         var memoText = memoEl ? String(memoEl.value || '').replace(/\s+/g, ' ').trim() : '';
@@ -6403,7 +6405,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
         deleteWish(el.getAttribute('data-id'));
         break;
       case 'wish-restore':
-        if (!stickerUnlocked) { toast('🔒 수정을 누르면 바꿀 수 있어요'); return; }
+        /* 🎟️ 되돌리기도 잠그지 않아요 */
         setWishDone(el.getAttribute('data-id'), false);
         break;
       case 'wish-used':

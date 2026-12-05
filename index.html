@@ -1222,8 +1222,10 @@
     }
     .wish-memo-cancel { border-color: #E6E1D8; background: #FFFFFF; color: #7A7268; }
     .wish-memo-ok:active, .wish-memo-cancel:active { transform: scale(0.95); }
+    /* 🎟️ 사용 메모 칸도 잠그지 않아요 — 🔒 수정 없이 [사용하기]를 누르면 바로 적고 저장합니다 */
     #stickerSection.locked .wish-memo-input,
-    #stickerSection.locked .wish-memo-ok { pointer-events: none; opacity: 0.6; }
+    #stickerSection.locked .wish-memo-ok { pointer-events: auto; opacity: 1; }
+    #stickerSection.locked .wish-memo-cancel { pointer-events: auto; opacity: 1; }
 
     /* School Meal Section */
     .meal-section {
@@ -3265,18 +3267,22 @@
     /* 🎁 소원권 받기 버튼은 잠그지 않아요 — 아이들이 🔒 수정 없이 바로 눌러 받습니다 */
     #stickerSection.locked .sticker-slot,
     #stickerSection.locked .sticker-btn,
-    #stickerSection.locked .wish-use,
-    #stickerSection.locked .wish-del,
-    #stickerSection.locked .wish-restore {
+    #stickerSection.locked .wish-del {
       pointer-events: none;
       cursor: default;
     }
 
     #stickerSection.locked .sticker-btn,
-    #stickerSection.locked .wish-use,
-    #stickerSection.locked .wish-del,
-    #stickerSection.locked .wish-restore {
+    #stickerSection.locked .wish-del {
       opacity: 0.45;
+    }
+
+    /* 🎟️ 소원권 [사용하기]·[되돌리기]는 잠그지 않아요 — 🔒 수정 없이 바로 눌러 씁니다 (✕ 삭제만 잠금) */
+    #stickerSection.locked .wish-use,
+    #stickerSection.locked .wish-restore {
+      pointer-events: auto;
+      cursor: pointer;
+      opacity: 1;
     }
 
     /* 잠금 상태에서도 목록은 활짝 열어 둡니다 */
@@ -5250,7 +5256,7 @@
       <div class="sticker-header">
         <div>
           <h2 class="sticker-title">🏆 칭찬 스티커 · 소원권</h2>
-          <p class="sticker-subtitle">칭찬 스티커 5개를 모으면 소원권 한 장이 생겨요 · ✏️ 소원은 🔒 없이 바로 적을 수 있어요</p>
+          <p class="sticker-subtitle">칭찬 스티커 5개를 모으면 소원권 한 장이 생겨요 · ✏️ 소원 적기와 🎟️ 사용하기는 🔒 없이 바로 할 수 있어요</p>
         </div>
         <button class="sticker-lock-btn" id="stickerLockBtn" type="button" aria-pressed="false">🔒 수정</button>
       </div>
@@ -5450,7 +5456,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-05-v14';
+    const APP_BUILD_ID = '2026-12-05-v15';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -7014,9 +7020,9 @@
       return true;
     }
 
+    // 🎟️ 사용·되돌리기는 잠그지 않아요 (소원권 행(wish_*)만 대상으로 좁혀 다른 항목은 그대로 잠금)
     function setWishDone(id, done) {
-      if (!stickerEditGuard()) return;
-      const ticket = state.todos.find(x => x && x.id === id);
+      const ticket = state.todos.find(x => x && x.id === id && String(x.memberId || '').indexOf(WISH_PREFIX) === 0);
       if (!ticket) return;
       const parts = wishParts(ticket);
       // 사용할 때는 원래 소원 글 끝에 사용 날짜를 붙이고, 되돌릴 때는 그 표기를 떼어 원래 글로 복원합니다
@@ -7345,12 +7351,17 @@
       }
       if (!section) return;
       section.classList.toggle('locked', !stickerEditUnlocked);
-      section.querySelectorAll('.sticker-slot, .sticker-btn, .wish-use, .wish-del, .wish-restore, .wish-memo-ok, .wish-memo-input').forEach(el => {
+      section.querySelectorAll('.sticker-slot, .sticker-btn, .wish-del').forEach(el => {
         el.disabled = !stickerEditUnlocked;
+      });
+      // 🎟️ 소원권 [사용하기]·[되돌리기]와 사용 메모는 잠금 상태에서도 그대로 눌러 씁니다 (✕ 삭제만 잠금)
+      section.querySelectorAll('.wish-use, .wish-restore, .wish-memo-ok, .wish-memo-cancel, .wish-memo-input').forEach(el => {
+        el.disabled = false;
+        if (el.tagName === 'INPUT') el.readOnly = false;
       });
       // 🎁 소원권 받기는 잠금 상태에서도 언제나 누를 수 있어요 (스티커 5개를 채운 뒤 1장 받기)
       section.querySelectorAll('.sticker-claim').forEach(el => { el.disabled = false; });
-      // 📜 사용한 소원권 목록은 잠금 상태에서도 펼쳐서 구경할 수 있어요 (되돌리기·삭제만 잠금 보호)
+      // 📜 사용한 소원권 목록은 잠금 상태에서도 펼쳐서 구경할 수 있어요 (삭제만 잠금 보호)
       section.querySelectorAll('.wish-used-toggle').forEach(el => { el.disabled = false; });
       // ✏️ 소원 적기 칸은 잠금 상태에서도 언제나 열려 있어요 (입력·저장 가능)
       section.querySelectorAll('.wish-input').forEach(input => {
@@ -7481,8 +7492,8 @@
             '<button class="wish-memo-cancel" type="button">취소</button>';
           const memoInput = memo.querySelector('.wish-memo-input');
           const closeMemo = () => { memo.hidden = true; };
+          // 🎟️ 소원권 사용은 잠그지 않아요 — 아이가 🔒 수정 없이 바로 [사용하기] → [사용 완료]를 누릅니다
           const useWish = () => {
-            if (!stickerEditGuard()) return false;
             const text = String(memoInput.value || '').replace(/\s+/g, ' ').trim();
             updateWishText(ticket.id, text);
             setWishDone(ticket.id, true);
@@ -7490,7 +7501,6 @@
             return true;
           };
           const openMemo = () => {
-            if (!stickerEditGuard()) return;
             memo.hidden = false;
             try { memoInput.focus(); memoInput.select(); } catch (e) {}
           };
@@ -7553,8 +7563,8 @@
               restore.type = 'button';
               restore.className = 'wish-restore';
               restore.textContent = '되돌리기';
+              // 🎟️ 되돌리기도 잠그지 않아요 — 🔒 수정 없이 바로 누릅니다
               restore.addEventListener('click', () => {
-                if (!stickerEditGuard()) return;
                 setWishDone(ticket.id, false);
                 showToast('소원권을 다시 쓸 수 있게 되돌렸어요');
               });

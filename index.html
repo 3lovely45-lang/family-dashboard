@@ -168,6 +168,12 @@
       box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
     }
 
+    /* 🛟 올릴 변경이 여러 번 실패해 동기화가 밀렸을 때 */
+    .status-dot.delayed {
+      background: #EF4444;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22);
+    }
+
     .record-cta {
       font-size:15px;
       padding: 7px 13px;
@@ -561,6 +567,26 @@
       background: #FFF6E1;
       color: #A97A2A;
       box-shadow: 0 0 0 3px rgba(240, 196, 110, 0.18);
+    }
+
+    /* 🔄 다시 맞추기 — 큐를 비우고 시트 기준으로 즉시 다시 읽어요 */
+    .todo-resync-btn {
+      flex-shrink: 0;
+      border: 1px dashed #DCCFB6;
+      background: #FFFDF7;
+      border-radius: 999px;
+      padding: 7px 11px;
+      font-size:14px;
+      font-weight: 800;
+      color: #8A8074;
+      font-family: inherit;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .todo-resync-btn:active {
+      transform: scale(0.96);
     }
 
     /* 🔒 잠겨 있을 땐 완료 체크만 되고, 추가·수정·삭제 버튼은 숨겨요 */
@@ -4879,6 +4905,7 @@
     html[data-style="meonjak"] .sched-toggle,
     html[data-style="meonjak"] .sticker-lock-btn,
     html[data-style="meonjak"] .todo-lock-btn,
+    html[data-style="meonjak"] .todo-resync-btn,
     html[data-style="meonjak"] .screen-lock-btn {
       border: 2px solid var(--mj-cocoa);
       border-radius: 999px;
@@ -5246,6 +5273,7 @@
         </div>
         <div class="todo-head-actions">
           <button class="todo-lock-btn" id="todoLockBtn" type="button" aria-pressed="false">🔒 수정</button>
+          <button class="todo-resync-btn" id="todoResyncBtn" type="button" title="시트 기준으로 다시 맞추기" aria-label="시트 기준으로 다시 맞추기">🔄 다시 맞추기</button>
           <button class="todo-add-btn" id="todoAddTopBtn" type="button">+ 할 일 추가</button>
         </div>
       </div>
@@ -5456,7 +5484,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-05-v17';
+    const APP_BUILD_ID = '2026-12-06-v18';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -5701,6 +5729,30 @@
       return { todos: washOrder.todos, changed: changed };
     }
 
+    // 🛟 화면에서 스스로 고친 할 일(고정 하루 할 일 복원·지난 숙제 정리)을 시트에도 올립니다.
+    //    예전에는 화면만 고쳐지고 시트에는 그대로 남아, 다른 기기에서 보면 다시 사라진 것처럼 보였습니다.
+    //    before(시트에서 받은 목록)와 after(정리한 목록)의 차이만 todo-add / todo-del 로 큐에 넣습니다.
+    function queueHomeworkSyncOps(beforeTodos, afterTodos) {
+      if (!state.syncUrl) return false;
+      const before = {};
+      (Array.isArray(beforeTodos) ? beforeTodos : []).forEach(t => { if (t && t.id != null) before[String(t.id)] = true; });
+      const after = {};
+      (Array.isArray(afterTodos) ? afterTodos : []).forEach(t => { if (t && t.id != null) after[String(t.id)] = true; });
+      let queued = 0;
+      Object.keys(before).forEach(id => {
+        if (after[id]) return;
+        addPendingOp({ t: 'todo-del', id: id });
+        queued += 1;
+      });
+      (Array.isArray(afterTodos) ? afterTodos : []).forEach(t => {
+        if (!t || t.id == null) return;
+        if (before[String(t.id)]) return;
+        addPendingOp({ t: 'todo-add', todo: { id: t.id, memberId: t.memberId, text: t.text, done: !!t.done } });
+        queued += 1;
+      });
+      return queued > 0;
+    }
+
     const TODO_MEMBER_ORDER = ['dohyun', 'ihyun', 'eomma', 'appa'];
     const SCREEN_TIME_IDS = ['dohyun', 'ihyun'];
     const SCREEN_TIME_LIMITS = { dohyun: 420, ihyun: 270 };
@@ -5750,6 +5802,9 @@
     let syncDirty = false;
     let syncRetryDelay = 400;
     let cloudReady = false;
+    // 🛟 올리기가 연속 몇 번 실패했는지 세어 둡니다 (이 횟수를 넘으면 pull 이 서버 상태를 읽어 옵니다)
+    let syncFailStreak = 0;
+    const SYNC_STUCK_LIMIT = 3;
 
     // 📦 아직 못 올린 변경은 이 기기(localStorage)에도 남겨 둡니다.
     //    앱을 완전히 닫거나 통신이 끊겨 POST 가 실패해도, 다음에 열 때
@@ -5772,8 +5827,36 @@
     }
     function addPendingOp(op) {
       if (!op || typeof op !== 'object') return;
-      pendingOps.push(op);
+      pendingOps.push(withTodoSnapshot(op));
       savePendingOps();
+    }
+    // 🛟 todo-tog / todo-upd 에는 항상 그 할 일의 스냅샷을 함께 실어 둡니다.
+    //    시트에 그 행이 잠깐 없어도(다른 기기가 지웠거나 아직 안 올라갔거나)
+    //    mergeOpsIntoState 가 op.todo 로 되살릴 수 있게 하기 위해서입니다.
+    function withTodoSnapshot(op) {
+      if (!op || typeof op !== 'object') return op;
+      if (op.t !== 'todo-tog' && op.t !== 'todo-upd') return op;
+      if (op.id == null) return op;
+      let snap = null;
+      if (op.todo && typeof op.todo === 'object' && op.todo.id != null) {
+        snap = Object.assign({}, op.todo);
+      } else {
+        const found = (Array.isArray(state && state.todos) ? state.todos : []).filter(t => t && String(t.id) === String(op.id))[0];
+        if (found) {
+          snap = {
+            id: String(found.id),
+            memberId: found.memberId == null ? '' : String(found.memberId),
+            text: found.text == null ? '' : String(found.text),
+            done: !!found.done
+          };
+        }
+      }
+      if (!snap || snap.id == null) return op;
+      snap.id = String(snap.id);
+      if (op.text != null) snap.text = String(op.text);
+      if (op.memberId) snap.memberId = String(op.memberId);
+      if (op.t === 'todo-tog') snap.done = !!op.done;
+      return Object.assign({}, op, { todo: snap });
     }
     // 저장해 둔 큐를 화면 상태에도 한 번 더 반영합니다 (같은 id 는 덮어쓰므로 여러 번 해도 안전)
     function applyPendingOpsToState() {
@@ -5838,6 +5921,7 @@
       // 🌞 오늘 할 일을 이미 다 끝낸 상태로 화면을 열었어도 오늘 몫을 빠뜨리지 않습니다
       sweepDailyAllClear();
       document.getElementById('syncDot').classList.toggle('off', !state.syncUrl);
+      updateSyncDotState();
       document.getElementById('dateLine').textContent = formatKoreanDate();
       document.getElementById('taglineText').textContent = state.tagline;
       renderTodos();
@@ -7692,6 +7776,46 @@
       }
       openTodoPinModal();
     });
+
+    // 🔄 다시 맞추기 — 아직 못 올린 변경(큐)을 비우고 시트 기준으로 즉시 다시 읽습니다
+    async function forceResyncFromSheet() {
+      const queued = pendingOps.length;
+      if (queued && !window.confirm('아직 올리지 못한 변경 ' + queued + '개가 있어요.\n지금 시트 상태로 다시 맞추면 그 변경은 사라져요. 진행할까요?')) return;
+      pendingOps = [];
+      savePendingOps();
+      syncFailStreak = 0;
+      lastLocalMutationAt = 0;
+      lastRemoteSignature = '';
+      updateSyncDotState();
+      if (!state.syncUrl) {
+        showToast('동기화 주소가 없어 시트와 맞출 수 없어요');
+        return;
+      }
+      const dot = document.getElementById('syncDot');
+      if (dot) dot.classList.add('syncing');
+      showToast('🔄 시트 기준으로 다시 맞추는 중…');
+      try {
+        const url = state.syncUrl + (state.syncUrl.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res || !res.ok) throw new Error('sync ' + (res && res.status));
+        const data = await res.json();
+        if (!data || data.ok === false) throw new Error('sheet error');
+        applyServerSnapshot(data);
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        checkScreenWeekReset();
+        checkDailyTodoReset();
+        checkAppaExercisePenalty();
+        lastRemoteSignature = syncSignature();
+        renderAll();
+        showToast('시트와 다시 맞췄어요 ✓');
+      } catch (e) {
+        showToast('시트에 연결하지 못했어요 · 잠시 뒤 다시 눌러 주세요');
+      } finally {
+        if (dot) dot.classList.remove('syncing');
+        updateSyncDotState();
+      }
+    }
+    document.getElementById('todoResyncBtn').addEventListener('click', forceResyncFromSheet);
     document.getElementById('todoPinOkBtn').addEventListener('click', submitTodoPin);
     document.getElementById('closeTodoPinModal').addEventListener('click', closeTodoPinModal);
     document.getElementById('todoPinInput').addEventListener('keydown', (e) => {
@@ -9283,35 +9407,64 @@
       }, 400);
     });
 
+    // 🔄 시트(GET) 응답을 화면 상태에 반영합니다 (pull·다시 맞추기 공용)
+    function applyServerSnapshot(data) {
+      if (Array.isArray(data.members)) state.members = normalizeMemberSubs(data.members);
+      if (Array.isArray(data.logs)) state.logs = data.logs;
+      if (data.tagline) state.tagline = data.tagline;
+      if (Array.isArray(data.todos)) {
+        // 시트에 남아 있는 지난 날짜 숙제·'오늘 할일 공부하기'는 빼고 오늘 숙제로 맞춥니다
+        const hwMerge = syncHomeworkTodos(data.todos);
+        state.todos = hwMerge.todos;
+        // 화면에서 되살린 할 일·정리한 할 일은 시트에도 실제로 올립니다
+        if (queueHomeworkSyncOps(data.todos, hwMerge.todos) || hwMerge.changed) {
+          setTimeout(() => { pushCloudSync(); }, 1200);
+        }
+      }
+      if (data.screenTime && typeof data.screenTime === 'object') state.screenTime = normalizeScreenTime(data.screenTime);
+      if (Array.isArray(data.calendarEvents)) state.calendarEvents = filterCalendarEvents(data.calendarEvents);
+      state.events = eventsFromServer(data).events;
+      cloudReady = true;
+      return true;
+    }
+
+    // 🛟 동기화 상태 표시: 올릴 변경이 계속 실패해 밀려 있으면 빨간 점으로 알려 줍니다
+    function updateSyncDotState() {
+      const dot = document.getElementById('syncDot');
+      if (!dot) return;
+      const delayed = !!(state.syncUrl && pendingOps.length && syncFailStreak >= SYNC_STUCK_LIMIT);
+      dot.classList.toggle('off', !state.syncUrl || (syncFailStreak > 0 && !delayed));
+      dot.classList.toggle('delayed', delayed);
+      dot.title = delayed ? '동기화가 밀려 있어요 · 시트 기준으로 다시 읽는 중' : '';
+    }
+
     async function pullCloudSync() {
       const dot = document.getElementById('syncDot');
       // 방금 누른 체크가 업로드 중에 덮어써지지 않도록 6초간 쉬어요
       if (Date.now() - lastLocalMutationAt < 6000) return;
-      // 아직 올리는 중이거나 올릴 변경이 남아 있으면 화면을 덮어쓰지 않아요
-      if (syncInFlight || pendingOps.length) return;
+      // 🛟 올릴 변경이 여러 번 실패해 쌓였으면, 화면이 옛 목록에 갇히지 않도록
+      //    서버 상태를 읽어 이 기기의 변경과 병합해 둡니다(큐는 그대로 유지해 다음에 다시 올립니다)
+      const stuck = pendingOps.length > 0 && syncFailStreak >= SYNC_STUCK_LIMIT;
+      // 아직 올리는 중이면 건드리지 않고, 올릴 변경이 남아 있으면 덮어쓰지 않아요
+      if (syncInFlight) return;
+      if (pendingOps.length && !stuck) return;
       if (state.syncUrl) {
         dot.classList.add('syncing');
         try {
           const startedAt = Date.now();
-          const res = await fetch(state.syncUrl);
+          // 통신사·브라우저 캐시로 옛 응답이 재사용되지 않게 항상 새로 받아옵니다
+          const res = await fetch(state.syncUrl, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
+            if (data && data.ok === false) throw new Error('sheet error');
             // 받아 오는 사이에 이 폰에서 값을 고쳤으면, 방금 받은 옛 내용으로 덮어쓰지 않아요
             if (lastLocalMutationAt <= startedAt) {
-              if (Array.isArray(data.members)) state.members = normalizeMemberSubs(data.members);
-              if (Array.isArray(data.logs)) state.logs = data.logs;
-              if (data.tagline) state.tagline = data.tagline;
-              if (Array.isArray(data.todos)) {
-                // 시트에 남아 있는 지난 날짜 숙제·'오늘 할일 공부하기'는 빼고 오늘 숙제로 맞춥니다
-                const hwMerge = syncHomeworkTodos(data.todos);
-                state.todos = hwMerge.todos;
-                if (hwMerge.changed) setTimeout(() => { pushCloudSync(); }, 1200);
+              applyServerSnapshot(data);
+              // 🛟 지연 상태에서 읽어 온 서버 상태 위에 이 기기의 미전송 변경을 다시 얹습니다
+              if (stuck && pendingOps.length) {
+                state = mergeOpsIntoState(state, pendingOps);
               }
-              if (data.screenTime && typeof data.screenTime === 'object') state.screenTime = normalizeScreenTime(data.screenTime);
-              if (Array.isArray(data.calendarEvents)) state.calendarEvents = filterCalendarEvents(data.calendarEvents);
-              state.events = eventsFromServer(data).events;
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-              cloudReady = true;
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
               // ⏳ 새 일요일이 지났으면 이번 주 사용시간을 0으로 (마커만 없으면 조용히 시드)
               checkScreenWeekReset();
               // 🌅 날이 바뀌었으면 씻고 양치하기를 새로 체크 해제 + 어제 아빠 운동 미체크 백업 확인
@@ -9327,6 +9480,7 @@
           }
         } catch {}
         dot.classList.remove('syncing');
+        updateSyncDotState();
         return;
       }
       if (location.protocol.startsWith('http')) {
@@ -9632,9 +9786,11 @@
       const restoreInFlightOps = () => {
         pendingOps = inFlightOps.concat(pendingOps);
         savePendingOps();
+        syncFailStreak += 1;
         syncRetryDelay = 10000;
         syncDirty = true;
         if (dot) dot.classList.add('off');
+        updateSyncDotState();
       };
       try {
         // 1) 먼저 서버의 최신 상태를 받아옵니다 (다른 폰·태블릿의 변경을 지우지 않도록)
@@ -9679,6 +9835,9 @@
           restoreInFlightOps();
           return;
         }
+        // 올리기까지 성공했으면 지연 상태를 풉니다
+        syncFailStreak = 0;
+        updateSyncDotState();
         // 5) 이 사이 새 입력이 없을 때만 화면 상태도 병합본으로 맞춥니다
         if (!pendingOps.length) {
           state.tagline = merged.tagline;
@@ -10624,9 +10783,12 @@
       // 🌅 날이 바뀌었으면 씻고 양치하기를 먼저 체크 해제합니다
       checkDailyTodoReset();
       checkAppaExercisePenalty();
+      const prevTodos = state.todos;
       const hwTick = syncHomeworkTodos(state.todos);
       if (!hwTick.changed) return;
       state.todos = hwTick.todos;
+      // 🌅 화면에서 되살린 할 일은 시트에도 실제로 올립니다
+      queueHomeworkSyncOps(prevTodos, hwTick.todos);
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
       lastLocalMutationAt = Date.now();
       renderTodos();

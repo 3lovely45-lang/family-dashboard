@@ -332,6 +332,16 @@ html[data-resolved="night"] .sync-pill{background:rgba(9,24,44,.85);color:#CFE4F
 .sync-dot.off{background:var(--ink-faint)}
 .sync-dot.syncing{background:var(--coin);animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.35}}
+/* 🔄 다시 맞추기 — 큐를 비우고 시트 기준으로 즉시 다시 읽어요 */
+.resync-pill{
+  display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:800;font-family:inherit;cursor:pointer;
+  background:rgba(255,253,245,.9);border:1.5px solid rgba(29,42,68,.3);border-radius:999px;padding:1px 7px;color:#1D4A68;
+  white-space:nowrap;line-height:1.5;
+}
+.resync-pill:active{transform:scale(.95)}
+html[data-resolved="night"] .resync-pill{background:rgba(9,24,44,.85);color:#CFE4F8;border-color:rgba(190,220,250,.3)}
+html[data-skin="craft"] .resync-pill{border-radius:6px;background:rgba(244,255,240,.9);color:#12401F}
+html[data-skin="craft"][data-resolved="night"] .resync-pill{background:rgba(10,24,16,.86);color:#D6F0DA;border-color:rgba(180,230,190,.3)}
 
 /* ---------------- 카드 공통 ---------------- */
 .view{display:none}
@@ -1345,6 +1355,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     <div class="meadow-block" style="right:14px" aria-hidden="true">?</div>
     <div class="hero-badge-row">
       <span class="sync-pill"><span class="sync-dot off" id="syncDot"></span><span id="syncText">연결 중</span></span>
+      <button class="resync-pill" id="resyncBtn" type="button" title="시트 기준으로 다시 맞추기" aria-label="시트 기준으로 다시 맞추기">🔄 다시 맞추기</button>
     </div>
   </section>
 
@@ -1790,7 +1801,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-05-v17';
+  var APP_BUILD_ID = '2026-12-06-v18';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -2279,6 +2290,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var pushDirty = false;
   var retryDelayMs = 400;
   var cloudReady = false;
+  /* 🛟 올리기가 연속 몇 번 실패했는지 세어 둡니다 (넘으면 pull 이 서버 상태를 읽어 옵니다) */
+  var syncFailStreak = 0;
+  var SYNC_STUCK_LIMIT = 3;
 
   /* 📦 아직 못 올린 변경은 이 기기(localStorage)에도 남겨 둡니다.
      앱을 완전히 닫거나 통신이 끊겨 POST 가 실패해도, 다음에 열 때
@@ -2301,8 +2315,61 @@ html[data-skin="meonjak"] .craft-only{display:none}
   }
   function addPendingOp(op) {
     if (!op || typeof op !== 'object') return;
-    pendingOps.push(op);
+    pendingOps.push(withTodoSnapshot(op));
     savePendingOps();
+  }
+  /* 🛟 todo-tog / todo-upd 에는 항상 그 할 일의 스냅샷을 함께 실어 둡니다.
+     시트에 그 행이 잠깐 없어도(다른 기기가 지웠거나 아직 안 올라갔거나)
+     mergeOpsIntoState 가 op.todo 로 되살릴 수 있게 하기 위해서입니다. */
+  function withTodoSnapshot(op) {
+    if (!op || typeof op !== 'object') return op;
+    if (op.t !== 'todo-tog' && op.t !== 'todo-upd') return op;
+    if (op.id == null) return op;
+    var snap = null;
+    if (op.todo && typeof op.todo === 'object' && op.todo.id != null) {
+      snap = Object.assign({}, op.todo);
+    } else {
+      var list = (state && Array.isArray(state.todos)) ? state.todos : [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].id) === String(op.id)) {
+          snap = {
+            id: String(list[i].id),
+            memberId: list[i].memberId == null ? '' : String(list[i].memberId),
+            text: list[i].text == null ? '' : String(list[i].text),
+            done: !!list[i].done
+          };
+          break;
+        }
+      }
+    }
+    if (!snap || snap.id == null) return op;
+    snap.id = String(snap.id);
+    if (op.text != null) snap.text = String(op.text);
+    if (op.memberId) snap.memberId = String(op.memberId);
+    if (op.t === 'todo-tog') snap.done = !!op.done;
+    return Object.assign({}, op, { todo: snap });
+  }
+
+  /* 🛟 화면에서 스스로 고친 할 일(고정 하루 할 일 복원·지난 숙제 정리)을 시트에도 올립니다.
+     예전에는 화면만 고쳐지고 시트에는 그대로 남아, 다른 기기에서 보면 다시 사라진 것처럼 보였습니다. */
+  function queueHomeworkSyncOps(beforeTodos, afterTodos) {
+    if (!SYNC_URL) return false;
+    var before = {}, after = {};
+    (Array.isArray(beforeTodos) ? beforeTodos : []).forEach(function (t) { if (t && t.id != null) before[String(t.id)] = true; });
+    (Array.isArray(afterTodos) ? afterTodos : []).forEach(function (t) { if (t && t.id != null) after[String(t.id)] = true; });
+    var queued = 0;
+    Object.keys(before).forEach(function (id) {
+      if (after[id]) return;
+      addPendingOp({ t: 'todo-del', id: id });
+      queued += 1;
+    });
+    (Array.isArray(afterTodos) ? afterTodos : []).forEach(function (t) {
+      if (!t || t.id == null) return;
+      if (before[String(t.id)]) return;
+      addPendingOp({ t: 'todo-add', todo: { id: t.id, memberId: t.memberId, text: t.text, done: !!t.done } });
+      queued += 1;
+    });
+    return queued > 0;
   }
   /* 저장해 둔 큐를 화면 상태에도 한 번 더 반영합니다 (같은 id 는 덮어쓰므로 여러 번 해도 안전) */
   function applyPendingOpsToState() {
@@ -2540,11 +2607,22 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (dot) {
       dot.classList.remove('syncing', 'off');
       if (mode === 'syncing') dot.classList.add('syncing');
-      if (mode === 'off') dot.classList.add('off');
+      if (mode === 'off' || mode === 'delayed') dot.classList.add('off');
     }
     if (txt) {
-      txt.textContent = mode === 'syncing' ? '동기화 중' : (mode === 'off' ? '연결 안 됨' : '연결됨');
+      txt.textContent = mode === 'syncing' ? '동기화 중'
+        : (mode === 'delayed' ? '동기화 지연'
+          : (mode === 'off' ? '연결 안 됨' : '연결됨'));
     }
+  }
+
+  /* 🛟 올릴 변경이 계속 실패해 밀려 있으면 '동기화 지연'으로 표시합니다 */
+  function updateSyncDotState() {
+    if (!SYNC_URL) { setSyncDot('off'); return; }
+    var delayed = pendingOps.length > 0 && syncFailStreak >= SYNC_STUCK_LIMIT;
+    if (delayed) setSyncDot('delayed');
+    else if (lastSyncOk) setSyncDot('on');
+    else setSyncDot('off');
   }
 
   function pushNow(keepalive) {
@@ -2571,7 +2649,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
       lastSyncOk = false;
       pushDirty = true;
       retryDelayMs = 10000;
+      syncFailStreak += 1;
       setSyncDot('off');
+      updateSyncDotState();
     }
     fetch(SYNC_URL + '?t=' + Date.now(), { cache: 'no-store' })
       .then(function (res) { if (!res || !res.ok) throw new Error('sync ' + (res && res.status)); return res.json(); })
@@ -2607,6 +2687,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
           .then(function (data) {
             if (data && data.ok === false) throw new Error('sheet error');
             lastSyncOk = true;
+            syncFailStreak = 0;
             setSyncDot('on');
             // 5) 이 사이 새 입력이 없을 때만 화면도 병합본으로 맞춥니다
             if (!pendingOps.length) {
@@ -2654,8 +2735,12 @@ html[data-skin="meonjak"] .craft-only{display:none}
 
   function pullNow(force) {
     if (!force && Date.now() - lastMutationAt < 6000) return;
-    // 아직 올리는 중이거나 올릴 변경이 남아 있으면 화면을 덮어쓰지 않아요
-    if (pushInFlight || pendingOps.length) return;
+    /* 🛟 올릴 변경이 여러 번 실패해 쌓였으면, 화면이 옛 목록에 갇히지 않도록
+       서버 상태를 읽어 이 기기의 변경과 병합해 둡니다(큐는 그대로 유지해 다음에 다시 올립니다) */
+    var stuck = pendingOps.length > 0 && syncFailStreak >= SYNC_STUCK_LIMIT;
+    // 아직 올리는 중이면 건드리지 않고, 올릴 변경이 남아 있으면 덮어쓰지 않아요
+    if (pushInFlight) return;
+    if (pendingOps.length && !stuck) return;
     setSyncDot('syncing');
     var startedAt = Date.now();
     fetch(SYNC_URL + '?t=' + startedAt, { cache: 'no-store' })
@@ -2672,8 +2757,17 @@ html[data-skin="meonjak"] .craft-only{display:none}
         if (lastMutationAt > startedAt) return;
         /* 서버가 일정을 안 돌려줘도 이 기기의 일정을 지우지 않고, 돌려주면 그 목록이 기준입니다 */
         var pulled = Object.assign({}, data, { events: eventsFromServer(data).events });
+        var serverTodosBefore = Array.isArray(pulled.todos) ? pulled.todos : [];
         state = normalizeState(pulled);
+        /* 🌅 화면에서 되살린 고정 할 일·정리한 지난 숙제는 시트에도 실제로 올립니다
+           (예전에는 화면만 고쳐지고 시트에는 그대로 남아, 다른 기기에서 보면 다시 사라진 것처럼 보였습니다) */
+        if (queueHomeworkSyncOps(serverTodosBefore, state.todos)) schedulePush();
+        /* 🛟 지연 상태에서는 읽어 온 서버 상태 위에 이 기기의 미전송 변경을 다시 얹습니다 */
+        if (stuck && pendingOps.length) {
+          state = normalizeState(mergeOpsIntoState(state, pendingOps));
+        }
         saveLocal();
+        updateSyncDotState();
         // ⏳ 새 일요일이 지났으면 이번 주 사용시간을 0으로 (기준점만 없으면 조용히 시드)
         checkScreenWeekReset();
         // 🌅 날이 바뀌었으면 씻고 양치하기를 새로 체크 해제 + 어제 아빠 운동 미체크 백업 확인
@@ -2713,11 +2807,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
       checkScreenWeekReset();
       checkDailyTodoReset();
       checkAppaExercisePenalty();
+      var prevTick = state.todos;
       var hwTick = syncHomeworkTodos(state.todos);
       if (hwTick.changed) {
         state.todos = hwTick.todos;
+        queueHomeworkSyncOps(prevTick, hwTick.todos);
         saveLocal();
         refreshTodoArea();
+        if (pendingOps.length) schedulePush();
       }
     }, 60000);
     document.addEventListener('visibilitychange', function () {
@@ -2725,11 +2822,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
         checkScreenWeekReset();
         checkDailyTodoReset();
         checkAppaExercisePenalty();
+        var prevTick = state.todos;
         var hwTick = syncHomeworkTodos(state.todos);
         if (hwTick.changed) {
           state.todos = hwTick.todos;
+          queueHomeworkSyncOps(prevTick, hwTick.todos);
           saveLocal();
           refreshTodoArea();
+          if (pendingOps.length) schedulePush();
         }
         pullNow(false);
       }
@@ -2743,6 +2843,47 @@ html[data-skin="meonjak"] .craft-only{display:none}
       }, 350);
     });
   }
+
+  /* 🔄 다시 맞추기 — 아직 못 올린 변경(큐)을 비우고 시트 기준으로 즉시 다시 읽습니다 */
+  function forceResyncFromSheet() {
+    var queued = pendingOps.length;
+    if (queued && !window.confirm('아직 올리지 못한 변경 ' + queued + '개가 있어요.\n지금 시트 상태로 다시 맞추면 그 변경은 사라져요. 진행할까요?')) return;
+    pendingOps = [];
+    savePendingOps();
+    syncFailStreak = 0;
+    lastMutationAt = 0;
+    lastSignature = '';
+    lastSyncOk = false;
+    if (!SYNC_URL) { toast('동기화 주소가 없어 시트와 맞출 수 없어요'); return; }
+    setSyncDot('syncing');
+    toast('🔄 시트 기준으로 다시 맞추는 중…');
+    fetch(SYNC_URL + '?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (res) { if (!res || !res.ok) throw new Error('sync ' + (res && res.status)); return res.json(); })
+      .then(function (data) {
+        if (!data || data.ok === false) throw new Error('sheet error');
+        var pulled = Object.assign({}, data, { events: eventsFromServer(data).events });
+        var serverTodosBefore = Array.isArray(pulled.todos) ? pulled.todos : [];
+        state = normalizeState(pulled);
+        if (queueHomeworkSyncOps(serverTodosBefore, state.todos)) schedulePush();
+        saveLocal();
+        syncReady = true;
+        cloudReady = true;
+        lastSyncOk = true;
+        lastSignature = signature();
+        updateSyncDotState();
+        renderAll();
+        toast('시트와 다시 맞췄어요 ✓');
+      })
+      .catch(function () {
+        lastSyncOk = false;
+        setSyncDot('off');
+        toast('시트에 연결하지 못했어요 · 잠시 뒤 다시 눌러 주세요');
+      });
+  }
+  (function bindResync() {
+    var btn = $('#resyncBtn');
+    if (btn) btn.addEventListener('click', forceResyncFromSheet);
+  })();
 
   /* ---------------------------------------------------------------- theme */
   function resolvedTheme() {

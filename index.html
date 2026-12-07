@@ -6200,8 +6200,10 @@
       const screenLines = SCREEN_TIME_IDS.map(id => {
         const m = state.members.find(x => x.id === id);
         if (!m) return null;
-        const used = clampScreenTime(state.screenTime[id], SCREEN_TIME_LIMITS[id]);
-        return `- ${m.name}: ${formatMinutes(used)} / ${formatMinutes(SCREEN_TIME_LIMITS[id])}`;
+        const ban = warnBannedThisWeek(id);
+        const limit = ban ? 0 : SCREEN_TIME_LIMITS[id];
+        const used = ban ? 0 : clampScreenTime(state.screenTime[id], limit);
+        return `- ${m.name}: ${formatMinutes(used)} / ${formatMinutes(limit)}` + (ban ? ' (경고 5칸)' : '');
       }).filter(Boolean);
       const summary = [
         `[우리 가족 기록장 · ${formatKoreanDate()}]`,

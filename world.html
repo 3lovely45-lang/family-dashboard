@@ -668,7 +668,7 @@ html[data-resolved="night"] .wish-tray{border-color:rgba(190,220,250,.24)}
 .screen-actions .lim{margin-left:auto;font-size:12px;font-weight:800;color:var(--ink-faint);white-space:nowrap}
 .screen-locked .screen-actions button{pointer-events:none;opacity:.6}
 .screen-note{font-size:11.5px;font-weight:800;color:var(--ink-faint);margin-top:3px;letter-spacing:-.2px}
-/* ---------------- ⚠️ 이번주 경고딱지 (도현 · 이현 각 5칸) ---------------- */
+/* ---------------- ⚠️ 이번주 경고 (도현 · 이현 각 5칸) ---------------- */
 .warn-box{margin-top:7px;padding:7px 8px;border:2px dashed #E8C9A0;border-radius:12px;background:#FFFCF3}
 .warn-box.banned{border-color:#EBA79B;background:#FFF4F1}
 .warn-head{display:flex;align-items:center;gap:5px}
@@ -1818,7 +1818,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-07-v19';
+  var APP_BUILD_ID = '2026-12-07-v20';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -5507,7 +5507,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     toast(formatMinutes(next) + '로 바꿨어요');
   }
 
-  /* ---------------------------- ⚠️ 이번주 경고딱지 ----------------------------
+  /* ---------------------------- ⚠️ 이번주 경고 ----------------------------
      시트 '가족할일' 탭의 sys 행으로 저장합니다 (Code.gs 수정 없이 기기끼리 공유)
        sys-warn-{아이}-{일요일}      text: warn|아이|개수|일요일
        sys-warn-ban-{아이}-{막을주}  text: warnban|아이|막을주|원인주  (5칸을 채운 주가 원인)
@@ -5571,16 +5571,16 @@ html[data-skin="meonjak"] .craft-only{display:none}
     for (var i = 0; i < WARN_MAX; i++) {
       var on = i < count;
       slots += '<button type="button" class="warn-slot' + (on ? ' on' : '') + '" data-act="warn-slot" data-kid="' + kidId + '" data-n="' + (i + 1) + '"' +
-        (open ? '' : ' disabled') + ' aria-label="' + esc(name + ' 경고딱지 ' + (i + 1) + '번째 칸 ' + (on ? '(찍힘)' : '(비어 있음)')) + '">' + (on ? WARN_ICON : '') + '</button>';
+        (open ? '' : ' disabled') + ' aria-label="' + esc(name + ' 경고 ' + (i + 1) + '번째 칸 ' + (on ? '(찍힘)' : '(비어 있음)')) + '">' + (on ? WARN_ICON : '') + '</button>';
     }
     var status = banned
       ? warnBanLabel(kidId)
       : (count >= WARN_MAX ? '이번 주 5칸을 다 채웠어요' : '일~토 5칸이 다 차면 이번 주 + 다음 주 동영상 0분');
     return '<div class="warn-box' + (banned ? ' banned' : '') + '">' +
-      '<div class="warn-head"><span class="warn-title">⚠️ 이번주 경고딱지</span>' +
+      '<div class="warn-head"><span class="warn-title">⚠️ 이번주 경고</span>' +
         '<span class="warn-count">' + count + ' / ' + WARN_MAX + '</span>' +
         '<button type="button" class="warn-lock' + (open ? ' on' : '') + '" data-act="warn-lock" data-kid="' + kidId + '" aria-pressed="' + (open ? 'true' : 'false') + '">' + (open ? '🔓 완료' : '🔒 수정') + '</button></div>' +
-      '<div class="warn-slots" role="group" aria-label="' + esc(name + ' 경고딱지 5칸') + '">' + slots + '</div>' +
+      '<div class="warn-slots" role="group" aria-label="' + esc(name + ' 경고 5칸') + '">' + slots + '</div>' +
       '<div class="warn-status">' + (banned ? '⛔ ' : '') + esc(status) + '</div>' +
     '</div>';
   }
@@ -5654,7 +5654,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     }
     renderScreens();
     if (next >= WARN_MAX) toast('⚠️ ' + name + ' 경고 5칸! 이번 주 · 다음 주 동영상 시간이 0분이 됐어요');
-    else toast('⚠️ ' + name + ' 경고딱지 ' + next + ' / ' + WARN_MAX);
+    else toast('⚠️ ' + name + ' 경고 ' + next + ' / ' + WARN_MAX);
     return next;
   }
 
@@ -6408,7 +6408,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!input) return;
     if (title) title.textContent = pinTarget === 'notice'
       ? '🔒 집안 공지 수정'
-      : (pinTarget === 'sticker' ? '🔒 칭찬 스티커 수정' : (pinTarget === 'warn' ? '🔒 경고딱지 수정' : '🔒 할 일 수정'));
+      : (pinTarget === 'sticker' ? '🔒 칭찬 스티커 수정' : (pinTarget === 'warn' ? '🔒 경고 수정' : '🔒 할 일 수정'));
     var modal = $('#todoPinModal');
     var sub = modal ? modal.querySelector('.fd-modal-sub') : null;
     if (sub) {
@@ -6417,7 +6417,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
         : (pinTarget === 'sticker'
           ? '비밀번호 4자리를 입력하면 스티커와 소원권을 바꿀 수 있어요'
           : (pinTarget === 'warn'
-            ? '비밀번호 4자리를 입력하면 경고딱지를 찍거나 지울 수 있어요'
+            ? '비밀번호 4자리를 입력하면 경고를 찍거나 지울 수 있어요'
             : '비밀번호 4자리를 입력하면 할 일을 추가·수정·삭제할 수 있어요'));
     }
     input.value = '';
@@ -6455,7 +6455,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
       if (pinTarget === 'warn') {
         warnUnlocked[warnPinKid] = true;
         renderScreens();
-        toast('🔓 이제 ' + memberName(warnPinKid) + ' 경고딱지를 찍거나 지울 수 있어요');
+        toast('🔓 이제 ' + memberName(warnPinKid) + ' 경고를 찍거나 지울 수 있어요');
         return;
       }
       todoUnlocked = true;
@@ -6869,7 +6869,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
         if (warnUnlocked[kidId]) {
           warnUnlocked[kidId] = false;
           renderScreens();
-          toast('🔒 경고딱지를 잠갔어요');
+          toast('🔒 경고를 잠갔어요');
         } else {
           warnPinKid = kidId;
           openTodoPinModal('warn');

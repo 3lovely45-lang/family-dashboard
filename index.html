@@ -1150,7 +1150,7 @@
     .screen-row.screen-warn .screen-value strong { color: #B96A22; }
     .screen-row.screen-over .screen-value strong { color: #C1502F; }
 
-    /* ⚠️ 이번주 경고딱지 (도현 · 이현 각 5칸) */
+    /* ⚠️ 이번주 경고 (도현 · 이현 각 5칸) */
     .screen-row.screen-banned { border-color: #F0B4A4; background: #FFF4F1; }
     .screen-banned-note { margin-top: 7px; font-size: 13.5px; font-weight: 900; color: #C1502F; line-height: 1.4; word-break: keep-all; }
     .warn-block { margin-top: 14px; padding: 12px; border: 1.5px dashed #F0CFA8; border-radius: 20px; background: #FFFCF5; }
@@ -5326,7 +5326,7 @@
       <div class="warn-block" id="warnBlock">
         <div class="warn-head">
           <div>
-            <h3 class="warn-title">⚠️ 이번주 경고딱지</h3>
+            <h3 class="warn-title">⚠️ 이번주 경고</h3>
             <p class="warn-rule">도현 · 이현 각 5칸 · 일~토 5칸이 다 차면 이번 주 + 다음 주(일~토) 동영상 시간이 0분이 돼요 · 🔒 수정으로만 찍거나 지울 수 있어요</p>
           </div>
           <button class="warn-lock-btn" id="warnLockBtn" type="button" aria-pressed="false">🔒 수정</button>
@@ -5517,7 +5517,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-07-v19';
+    const APP_BUILD_ID = '2026-12-07-v20';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -7746,7 +7746,7 @@
       if (!modal || !input) return;
       if (title) title.textContent = pinTarget === 'notice'
         ? '🔒 집안 공지 수정'
-        : (pinTarget === 'sticker' ? '🔒 칭찬 스티커 수정' : (pinTarget === 'warn' ? '🔒 경고딱지 수정' : '🔒 할 일 수정'));
+        : (pinTarget === 'sticker' ? '🔒 칭찬 스티커 수정' : (pinTarget === 'warn' ? '🔒 경고 수정' : '🔒 할 일 수정'));
       const helper = modal.querySelector('.pin-helper');
       if (helper) {
         helper.textContent = pinTarget === 'notice'
@@ -7754,7 +7754,7 @@
           : (pinTarget === 'sticker'
             ? '비밀번호 4자리를 입력하면 스티커와 소원권을 바꿀 수 있어요'
             : (pinTarget === 'warn'
-              ? '비밀번호 4자리를 입력하면 경고딱지를 찍거나 지울 수 있어요'
+              ? '비밀번호 4자리를 입력하면 경고를 찍거나 지울 수 있어요'
               : '비밀번호 4자리를 입력해 주세요'));
       }
       input.value = '';
@@ -7795,7 +7795,7 @@
           warnEditUnlocked = true;
           renderWarn();
           syncWarnLockUi();
-          showToast('🔓 이제 경고딱지를 찍거나 지울 수 있어요');
+          showToast('🔓 이제 경고를 찍거나 지울 수 있어요');
           return;
         }
         todoEditUnlocked = true;
@@ -8366,7 +8366,7 @@
       showToast(screenEditUnlocked ? '🔓 이제 버튼으로 조절할 수 있어요' : '🔒 사용시간을 잠갔어요');
     });
 
-    // ===== ⚠️ 이번주 경고딱지 (도현 · 이현 각 5칸) · 5칸이 차면 이번 주 + 다음 주 동영상 0분 =====
+    // ===== ⚠️ 이번주 경고 (도현 · 이현 각 5칸) · 5칸이 차면 이번 주 + 다음 주 동영상 0분 =====
     //  · 저장은 시트 '가족할일' 탭의 sys 행으로 합니다 (Code.gs 수정·재배포 없이 기기끼리 공유)
     //      sys-warn-{아이}-{일요일}      text: warn|아이|개수|일요일
     //      sys-warn-ban-{아이}-{막을주}  text: warnban|아이|막을주|원인주   (done: true)
@@ -8391,7 +8391,7 @@
     function warnCountRowId(kidId, week) { return WARN_COUNT_PREFIX + kidId + '-' + week; }
     function warnBanRowId(kidId, week) { return WARN_BAN_PREFIX + kidId + '-' + week; }
 
-    // 그 주(week)에 찍힌 경고딱지 개수
+    // 그 주(week)에 찍힌 경고 개수
     function warnCountOf(kidId, week) {
       const row = findSysRow(warnCountRowId(kidId, week || currentSundayKey()));
       if (!row) return 0;
@@ -8437,7 +8437,7 @@
         btn.textContent = warnEditUnlocked ? '🔓 완료' : '🔒 수정';
         btn.classList.toggle('on', warnEditUnlocked);
         btn.setAttribute('aria-pressed', warnEditUnlocked ? 'true' : 'false');
-        btn.setAttribute('aria-label', warnEditUnlocked ? '경고딱지 수정 완료(다시 잠그기)' : '경고딱지 수정하기(잠금 풀기)');
+        btn.setAttribute('aria-label', warnEditUnlocked ? '경고 수정 완료(다시 잠그기)' : '경고 수정하기(잠금 풀기)');
       }
       if (!block) return;
       block.classList.toggle('locked', !warnEditUnlocked);
@@ -8465,7 +8465,7 @@
             '<span class="warn-name">' + (kidId === 'ihyun' ? '👧' : '👦') + ' ' + escapeHtml(name) + '</span>' +
             '<span class="warn-count">' + count + ' / ' + WARN_MAX + '</span>' +
           '</div>' +
-          '<div class="warn-slots" role="group" aria-label="' + escapeHtml(name) + ' 경고딱지 5칸"></div>' +
+          '<div class="warn-slots" role="group" aria-label="' + escapeHtml(name) + ' 경고 5칸"></div>' +
           (status ? '<div class="warn-status">' + escapeHtml(status) + '</div>' : '');
         const slots = row.querySelector('.warn-slots');
         for (let i = 0; i < WARN_MAX; i += 1) {
@@ -8475,15 +8475,15 @@
           slot.className = 'warn-slot' + (on ? ' on' : '');
           slot.textContent = on ? WARN_ICON : '';
           slot.disabled = !warnEditUnlocked;
-          slot.setAttribute('aria-label', name + ' 경고딱지 ' + (i + 1) + '번째 칸 ' + (on ? '(찍힘)' : '(비어 있음)'));
+          slot.setAttribute('aria-label', name + ' 경고 ' + (i + 1) + '번째 칸 ' + (on ? '(찍힘)' : '(비어 있음)'));
           slot.addEventListener('click', () => {
             if (!warnEditGuard()) return;
             const cur = warnCountOf(kidId, currentSundayKey());
             const next = (i + 1 === cur) ? cur - 1 : (i + 1);
             setWarnCount(kidId, next);
             if (next >= WARN_MAX) showToast('⚠️ ' + name + ' 경고 5칸! 이번 주 · 다음 주 동영상 시간이 0분이 됐어요');
-            else if (cur >= WARN_MAX) showToast('🔓 경고딱지를 줄여서 이번 주·다음 주 0분 잠금을 풀었어요');
-            else showToast('⚠️ ' + name + ' 경고딱지 ' + next + ' / ' + WARN_MAX);
+            else if (cur >= WARN_MAX) showToast('🔓 경고를 줄여서 이번 주·다음 주 0분 잠금을 풀었어요');
+            else showToast('⚠️ ' + name + ' 경고 ' + next + ' / ' + WARN_MAX);
           });
           slots.appendChild(slot);
         }
@@ -8602,7 +8602,7 @@
       if (warnEditUnlocked) {
         warnEditUnlocked = false;
         syncWarnLockUi();
-        showToast('🔒 경고딱지를 잠갔어요');
+        showToast('🔒 경고를 잠갔어요');
         return;
       }
       openTodoPinModal('warn');

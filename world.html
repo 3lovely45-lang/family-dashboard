@@ -668,6 +668,23 @@ html[data-resolved="night"] .wish-tray{border-color:rgba(190,220,250,.24)}
 .screen-actions .lim{margin-left:auto;font-size:12px;font-weight:800;color:var(--ink-faint);white-space:nowrap}
 .screen-locked .screen-actions button{pointer-events:none;opacity:.6}
 .screen-note{font-size:11.5px;font-weight:800;color:var(--ink-faint);margin-top:3px;letter-spacing:-.2px}
+/* ---------------- ⚠️ 이번주 경고딱지 (도현 · 이현 각 5칸) ---------------- */
+.warn-box{margin-top:7px;padding:7px 8px;border:2px dashed #E8C9A0;border-radius:12px;background:#FFFCF3}
+.warn-box.banned{border-color:#EBA79B;background:#FFF4F1}
+.warn-head{display:flex;align-items:center;gap:5px}
+.warn-title{font-size:12.5px;font-weight:900;color:#7A4A12}
+.warn-count{margin-left:auto;font-size:12.5px;font-weight:900;color:#B26A00}
+.warn-lock{border:1.6px solid #E8D5B8;background:var(--paper);border-radius:999px;padding:2px 8px;font:inherit;font-size:11.5px;font-weight:900;color:#7A6350;cursor:pointer;line-height:1.5}
+.warn-lock.on{border-color:#F0C77A;background:#FFF4DC;color:#8A5A12}
+.warn-lock:active{transform:scale(.94)}
+.warn-slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:5px}
+.warn-slot{height:26px;border-radius:8px;border:1.8px dashed #E8D5B8;background:var(--paper);font:inherit;font-size:13px;line-height:1;padding:0;cursor:pointer;color:#C1502F}
+.warn-slot.on{border:1.8px solid #EDA68F;background:linear-gradient(180deg,#FFE6DE 0%,#FFD0C2 100%)}
+.warn-slot:active{transform:scale(.93)}
+.warn-slot:disabled{cursor:default}
+.warn-status{margin-top:4px;font-size:10.5px;font-weight:800;color:var(--ink-faint);line-height:1.35;letter-spacing:-.2px}
+.warn-box.banned .warn-status{color:#C1502F}
+.screen-ban-note{font-size:11.5px;font-weight:900;color:#C1502F;margin-top:3px;letter-spacing:-.2px}
 
 /* ---------------- 장보기 ---------------- */
 .shop-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px}
@@ -1801,7 +1818,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-06-v18';
+  var APP_BUILD_ID = '2026-12-07-v19';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -2770,6 +2787,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
         updateSyncDotState();
         // ⏳ 새 일요일이 지났으면 이번 주 사용시간을 0으로 (기준점만 없으면 조용히 시드)
         checkScreenWeekReset();
+        // ⚠️ 경고 5칸 잠금 상태·지난 주 경고 행 정리
+        if (checkWarnState()) { renderScreens(); saveLocal(); }
         // 🌅 날이 바뀌었으면 씻고 양치하기를 새로 체크 해제 + 어제 아빠 운동 미체크 백업 확인
         checkDailyTodoReset();
         checkAppaExercisePenalty();
@@ -2805,6 +2824,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     clearInterval(dailyTickTimer);
     dailyTickTimer = setInterval(function () {
       checkScreenWeekReset();
+      if (checkWarnState()) renderScreens();
       checkDailyTodoReset();
       checkAppaExercisePenalty();
       var prevTick = state.todos;
@@ -2820,6 +2840,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         checkScreenWeekReset();
+        if (checkWarnState()) renderScreens();
         checkDailyTodoReset();
         checkAppaExercisePenalty();
         var prevTick = state.todos;
@@ -5269,16 +5290,17 @@ html[data-skin="meonjak"] .craft-only{display:none}
   /* ---------------------------- 사용시간 ---------------------------- */
   function screenTimerHtml(kidId, used, limit) {
     var timer = readScreenTimer(kidId);
+    var ban = warnBannedThisWeek(kidId);
     var out = [];
     if (screenTimerNotice[kidId]) out.push('<span class="timer-notice">' + esc(screenTimerNotice[kidId]) + '</span>');
     if (timer) {
       var leftMs = Math.max(0, timer.endAt - Date.now());
       out.push('<span class="timer-badge' + (leftMs <= 60000 ? ' tight' : '') + '" data-timer-badge="' + kidId + '" aria-live="polite">⏱️ 남은 시간 ' + screenTimerClock(leftMs) + '</span>');
-      if (screenUnlocked[kidId]) {
+      if (screenUnlocked[kidId] && !ban) {
         out.push('<button type="button" class="stop" data-act="timer-stop" data-kid="' + kidId + '">⏹ 정지(경과 반영)</button>');
         out.push('<button type="button" class="cancel" data-act="timer-cancel" data-kid="' + kidId + '">✕ 취소</button>');
       }
-    } else if (screenUnlocked[kidId]) {
+    } else if (screenUnlocked[kidId] && !ban) {
       out.push('<span class="tlabel">⏱️ 타이머</span>');
       SCREEN_TIMER_PRESETS.forEach(function (min) {
         out.push('<button type="button" class="run" data-act="timer-start" data-kid="' + kidId + '" data-min="' + min + '">▶ ' + min + '분</button>');
@@ -5333,6 +5355,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   function startScreenTimer(id, minutes) {
     if (!screenUnlocked[id]) { toast('🔒 수정을 누르면 타이머를 켤 수 있어요'); return false; }
     if (!SCREEN_LIMITS[id]) return false;
+    if (!warnCanEditScreen(id)) { renderScreens(); return false; }
     var totalMin = Math.max(1, Math.round(Number(minutes) || 0));
     var now = Date.now();
     writeScreenTimer(id, { startedAt: now, endAt: now + totalMin * 60000, totalMin: totalMin });
@@ -5346,6 +5369,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
   function addScreenMinutes(id, delta) {
     var limit = SCREEN_LIMITS[id];
     if (!limit) return 0;
+    if (warnBannedThisWeek(id)) {
+      /* 경고 5칸이 걸린 주에는 타이머가 끝나도 사용시간이 늘지 않습니다 */
+      if (Number(state.screenTime[id]) > 0) {
+        state.screenTime[id] = 0;
+        commit({ t: 'screen', id: id, value: 0 });
+      }
+      return 0;
+    }
     var next = clamp(clampMinutes(state.screenTime[id], limit) + Number(delta || 0), 0, limit);
     state.screenTime[id] = next;
     commit({ t: 'screen-add', id: id, delta: Number(delta) || 0 });
@@ -5433,25 +5464,29 @@ html[data-skin="meonjak"] .craft-only{display:none}
     $$('[data-screen]').forEach(function (host) {
       var kidId = host.getAttribute('data-screen');
       var name = memberName(kidId);
-      var limit = SCREEN_LIMITS[kidId] || 420;
-      var used = clampMinutes(state.screenTime[kidId], limit);
-      var pct = Math.round(used / limit * 100);
-      var cls = pct >= 100 ? 'over' : (pct >= 75 ? 'warn' : '');
-      var warn = used >= limit ? ' screen-over' : (limit - used <= 30 ? ' screen-warn' : '');
+      var baseLimit = SCREEN_LIMITS[kidId] || 420;
+      var ban = warnBannedThisWeek(kidId);
+      var limit = ban ? 0 : baseLimit;
+      var used = ban ? 0 : clampMinutes(state.screenTime[kidId], baseLimit);
+      var pct = limit ? Math.round(used / limit * 100) : 0;
+      var cls = ban ? 'over' : (pct >= 100 ? 'over' : (pct >= 75 ? 'warn' : ''));
+      var warn = ban ? ' screen-over' : (used >= limit ? ' screen-over' : (limit - used <= 30 ? ' screen-warn' : ''));
       host.innerHTML =
         '<div class="screen-card' + (screenUnlocked[kidId] ? '' : ' screen-locked') + warn + '">' +
           '<div class="screen-head"><span class="screen-name">' + (kidId === 'dohyun' ? '👦' : '👧') + ' ' + esc(name) + '</span>' +
-            '<span class="screen-val">' + formatMinutes(used) + ' / ' + formatMinutes(limit) + '</span></div>' +
-          '<div class="screen-bar"><div class="screen-fill ' + cls + '" style="width:' + clamp(pct, 0, 100) + '%"></div></div>' +
+            '<span class="screen-val">' + formatMinutes(used) + ' / ' + (ban ? '0분' : formatMinutes(limit)) + '</span></div>' +
+          '<div class="screen-bar"><div class="screen-fill ' + cls + '" style="width:' + (ban ? 0 : clamp(pct, 0, 100)) + '%"></div></div>' +
           '<div class="screen-actions">' +
             '<button type="button" data-act="screen-minus" data-kid="' + kidId + '">−10분</button>' +
             '<button type="button" data-act="screen-plus" data-kid="' + kidId + '">+10분</button>' +
             '<span class="lim">' + formatMinutes(Math.max(0, limit - used)) + ' 남음</span>' +
           '</div>' +
           screenTimerHtml(kidId, used, limit) +
-          '<div class="screen-note">매주 일요일 자동 초기화</div>' +
-        '</div>' +
-        (screenUnlocked[kidId] ? '' : '');
+          (ban
+            ? '<div class="screen-ban-note">⛔ ' + esc(warnBanLabel(kidId)) + '</div>'
+            : '<div class="screen-note">매주 일요일 자동 초기화</div>') +
+          warnBoxHtml(kidId) +
+        '</div>';
     });
     $$('[data-act="screen-lock"]').forEach(function (btn) {
       var kidId = btn.getAttribute('data-kid');
@@ -5463,6 +5498,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   }
   function stepScreen(kidId, delta) {
     if (!screenUnlocked[kidId]) { toast('🔒 수정을 누르면 바꿀 수 있어요'); return; }
+    if (!warnCanEditScreen(kidId)) { renderScreens(); return; }
     var limit = SCREEN_LIMITS[kidId] || 420;
     var next = clamp(clampMinutes(state.screenTime[kidId], limit) + delta, 0, limit);
     state.screenTime[kidId] = next;
@@ -5470,6 +5506,189 @@ html[data-skin="meonjak"] .craft-only{display:none}
     renderScreens();
     toast(formatMinutes(next) + '로 바꿨어요');
   }
+
+  /* ---------------------------- ⚠️ 이번주 경고딱지 ----------------------------
+     시트 '가족할일' 탭의 sys 행으로 저장합니다 (Code.gs 수정 없이 기기끼리 공유)
+       sys-warn-{아이}-{일요일}      text: warn|아이|개수|일요일
+       sys-warn-ban-{아이}-{막을주}  text: warnban|아이|막을주|원인주  (5칸을 채운 주가 원인)
+     5칸이 차면 이번 주 + 다음 주(일~토) 전자기기 시간이 0분으로 잠깁니다. */
+  var WARN_KIDS = ['dohyun', 'ihyun'];
+  var WARN_MAX = 5;
+  var WARN_ICON = '⚠️';
+  var WARN_COUNT_PREFIX = 'sys-warn-';
+  var WARN_BAN_PREFIX = 'sys-warn-ban-';
+  var WARN_ID_RE = /^sys-warn(-ban)?-([a-z]+)-(\d{4}-\d{2}-\d{2})$/;
+  var warnUnlocked = { dohyun: false, ihyun: false };
+  var warnPinKid = 'dohyun';
+
+  function findSysRow(id) {
+    return (state.todos || []).filter(function (t) { return t && String(t.id) === String(id); })[0] || null;
+  }
+  function weekKeyPlus(week, days) {
+    var d = parseDateKey(week);
+    if (!d) return '';
+    return dateKeyOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + Number(days || 0)));
+  }
+  function warnCountRowId(kidId, week) { return WARN_COUNT_PREFIX + kidId + '-' + week; }
+  function warnBanRowId(kidId, week) { return WARN_BAN_PREFIX + kidId + '-' + week; }
+
+  function warnCountOf(kidId, week) {
+    var row = findSysRow(warnCountRowId(kidId, week || currentSundayKey()));
+    if (!row) return 0;
+    var m = String(row.text == null ? '' : row.text).match(/\|(\d+)\|/);
+    var n = m ? Number(m[1]) : 0;
+    if (!isFinite(n)) return 0;
+    return Math.max(0, Math.min(WARN_MAX, Math.floor(n)));
+  }
+  function warnSourceWeekOf(row) {
+    var m = String(row && row.text != null ? row.text : '').match(/\|(\d{4}-\d{2}-\d{2})$/);
+    return m ? m[1] : '';
+  }
+  function warnBanSource(kidId, week) {
+    var row = findSysRow(warnBanRowId(kidId, week));
+    return row ? warnSourceWeekOf(row) : '';
+  }
+  function warnBannedThisWeek(kidId) { return !!warnBanSource(kidId, currentSundayKey()); }
+  function warnBanLabel(kidId) {
+    var week = currentSundayKey();
+    var src = warnBanSource(kidId, week);
+    if (!src) return '';
+    return src === week ? '이번 주 경고 5칸 · 이번 주 동영상 0분' : '지난주 경고 5칸 · 이번 주 동영상 0분';
+  }
+  function warnCanEditScreen(kidId) {
+    if (!warnBannedThisWeek(kidId)) return true;
+    toast('⚠️ 경고 5칸이라 이번 주는 동영상 0분이에요');
+    return false;
+  }
+
+  function warnBoxHtml(kidId) {
+    var week = currentSundayKey();
+    var count = warnCountOf(kidId, week);
+    var banned = !!warnBanSource(kidId, week);
+    var name = memberName(kidId);
+    var open = !!warnUnlocked[kidId];
+    var slots = '';
+    for (var i = 0; i < WARN_MAX; i++) {
+      var on = i < count;
+      slots += '<button type="button" class="warn-slot' + (on ? ' on' : '') + '" data-act="warn-slot" data-kid="' + kidId + '" data-n="' + (i + 1) + '"' +
+        (open ? '' : ' disabled') + ' aria-label="' + esc(name + ' 경고딱지 ' + (i + 1) + '번째 칸 ' + (on ? '(찍힘)' : '(비어 있음)')) + '">' + (on ? WARN_ICON : '') + '</button>';
+    }
+    var status = banned
+      ? warnBanLabel(kidId)
+      : (count >= WARN_MAX ? '이번 주 5칸을 다 채웠어요' : '일~토 5칸이 다 차면 이번 주 + 다음 주 동영상 0분');
+    return '<div class="warn-box' + (banned ? ' banned' : '') + '">' +
+      '<div class="warn-head"><span class="warn-title">⚠️ 이번주 경고딱지</span>' +
+        '<span class="warn-count">' + count + ' / ' + WARN_MAX + '</span>' +
+        '<button type="button" class="warn-lock' + (open ? ' on' : '') + '" data-act="warn-lock" data-kid="' + kidId + '" aria-pressed="' + (open ? 'true' : 'false') + '">' + (open ? '🔓 완료' : '🔒 수정') + '</button></div>' +
+      '<div class="warn-slots" role="group" aria-label="' + esc(name + ' 경고딱지 5칸') + '">' + slots + '</div>' +
+      '<div class="warn-status">' + (banned ? '⛔ ' : '') + esc(status) + '</div>' +
+    '</div>';
+  }
+
+  function applyWarnBan(kidId, week) {
+    var added = 0;
+    [week, weekKeyPlus(week, 7)].forEach(function (banWeek) {
+      if (!banWeek) return;
+      if (findSysRow(warnBanRowId(kidId, banWeek))) return;
+      var row = { id: warnBanRowId(kidId, banWeek), memberId: SYS_MEMBER_ID, text: 'warnban|' + kidId + '|' + banWeek + '|' + week, done: true };
+      state.todos.push(row);
+      addPendingOp({ t: 'todo-add', todo: row });
+      added += 1;
+    });
+    if (added) commit();
+    return added;
+  }
+
+  function clearWarnBansFrom(kidId, sourceWeek) {
+    var drop = (state.todos || []).filter(function (t) {
+      if (!t || String(t.memberId) !== SYS_MEMBER_ID) return false;
+      var id = String(t.id == null ? '' : t.id);
+      if (id.indexOf(WARN_BAN_PREFIX + kidId + '-') !== 0) return false;
+      return warnSourceWeekOf(t) === sourceWeek;
+    }).map(function (t) { return String(t.id); });
+    if (!drop.length) return false;
+    state.todos = state.todos.filter(function (t) { return !(t && drop.indexOf(String(t.id)) >= 0); });
+    drop.forEach(function (id) { addPendingOp({ t: 'todo-del', id: id }); });
+    commit();
+    return true;
+  }
+
+  function lockScreenForBan(kidId) {
+    var changed = false;
+    try {
+      if (localStorage.getItem(screenTimerKey(kidId))) {
+        localStorage.removeItem(screenTimerKey(kidId));
+        screenTimerNotice[kidId] = '⚠️ 경고 5칸 · 타이머를 멈췄어요';
+        changed = true;
+      }
+    } catch (e) { /* 저장소를 못 쓰면 넘어갑니다 */ }
+    if (Number(state.screenTime[kidId]) > 0) {
+      state.screenTime[kidId] = 0;
+      commit({ t: 'screen', id: kidId, value: 0 });
+      changed = true;
+    }
+    return changed;
+  }
+
+  function setWarnCount(kidId, count) {
+    var week = currentSundayKey();
+    var next = Math.max(0, Math.min(WARN_MAX, Math.floor(Number(count) || 0)));
+    var name = memberName(kidId);
+    var id = warnCountRowId(kidId, week);
+    var text = 'warn|' + kidId + '|' + next + '|' + week;
+    var row = findSysRow(id);
+    if (row) {
+      row.text = text;
+      row.done = next >= WARN_MAX;
+      commit({ t: 'todo-upd', id: id, text: text, memberId: SYS_MEMBER_ID, todo: { id: id, memberId: SYS_MEMBER_ID, text: text, done: row.done } });
+    } else {
+      var fresh = { id: id, memberId: SYS_MEMBER_ID, text: text, done: next >= WARN_MAX };
+      state.todos.push(fresh);
+      commit({ t: 'todo-add', todo: fresh });
+    }
+    if (next >= WARN_MAX) {
+      applyWarnBan(kidId, week);
+      lockScreenForBan(kidId);
+    } else {
+      clearWarnBansFrom(kidId, week);
+    }
+    renderScreens();
+    if (next >= WARN_MAX) toast('⚠️ ' + name + ' 경고 5칸! 이번 주 · 다음 주 동영상 시간이 0분이 됐어요');
+    else toast('⚠️ ' + name + ' 경고딱지 ' + next + ' / ' + WARN_MAX);
+    return next;
+  }
+
+  /* 시트를 받아온 뒤·주가 바뀈을 때: 잠금 상태를 확인하고 지난 주 경고 행을 정리합니다 */
+  function checkWarnState() {
+    if (!Array.isArray(state.todos)) state.todos = [];
+    if (!cloudReady) return false;
+    var week = currentSundayKey();
+    var changed = false;
+    SCREEN_LIMITS && Object.keys(SCREEN_LIMITS).forEach(function (kidId) {
+      if (!warnBanSource(kidId, week)) return;
+      if (lockScreenForBan(kidId)) changed = true;
+    });
+    if (warnPruneRows(week)) changed = true;
+    return changed;
+  }
+
+  function warnPruneRows(week) {
+    var drop = [];
+    (state.todos || []).forEach(function (t) {
+      if (!t || String(t.memberId) !== SYS_MEMBER_ID) return;
+      var m = String(t.id == null ? '' : t.id).match(WARN_ID_RE);
+      if (!m) return;
+      var isBan = !!m[1];
+      var rowWeek = m[3];
+      if (isBan ? rowWeek < week : rowWeek !== week) drop.push(String(t.id));
+    });
+    if (!drop.length) return false;
+    state.todos = state.todos.filter(function (t) { return !(t && drop.indexOf(String(t.id)) >= 0); });
+    drop.forEach(function (id) { addPendingOp({ t: 'todo-del', id: id }); });
+    commit();
+    return true;
+  }
+
 
   /* ---------------------------- 장보기 ---------------------------- */
   /* ================================================================
@@ -6182,14 +6401,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var pinTarget = 'todo';
 
   function openTodoPinModal(target) {
-    pinTarget = target === 'notice' ? 'notice' : (target === 'sticker' ? 'sticker' : 'todo');
+    pinTarget = target === 'notice' ? 'notice' : (target === 'sticker' ? 'sticker' : (target === 'warn' ? 'warn' : 'todo'));
     var input = $('#todoPinInput');
     var err = $('#todoPinErr');
     var title = $('#todoPinTitle');
     if (!input) return;
     if (title) title.textContent = pinTarget === 'notice'
       ? '🔒 집안 공지 수정'
-      : (pinTarget === 'sticker' ? '🔒 칭찬 스티커 수정' : '🔒 할 일 수정');
+      : (pinTarget === 'sticker' ? '🔒 칭찬 스티커 수정' : (pinTarget === 'warn' ? '🔒 경고딱지 수정' : '🔒 할 일 수정'));
     var modal = $('#todoPinModal');
     var sub = modal ? modal.querySelector('.fd-modal-sub') : null;
     if (sub) {
@@ -6197,7 +6416,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
         ? '비밀번호 4자리를 입력하면 집안 공지를 적을 수 있어요'
         : (pinTarget === 'sticker'
           ? '비밀번호 4자리를 입력하면 스티커와 소원권을 바꿀 수 있어요'
-          : '비밀번호 4자리를 입력하면 할 일을 추가·수정·삭제할 수 있어요');
+          : (pinTarget === 'warn'
+            ? '비밀번호 4자리를 입력하면 경고딱지를 찍거나 지울 수 있어요'
+            : '비밀번호 4자리를 입력하면 할 일을 추가·수정·삭제할 수 있어요'));
     }
     input.value = '';
     if (err) err.textContent = '';
@@ -6229,6 +6450,12 @@ html[data-skin="meonjak"] .craft-only{display:none}
         stickerUnlocked = true;
         renderStickers();
         toast('🔓 이제 스티커와 소원권을 바꿀 수 있어요');
+        return;
+      }
+      if (pinTarget === 'warn') {
+        warnUnlocked[warnPinKid] = true;
+        renderScreens();
+        toast('🔓 이제 ' + memberName(warnPinKid) + ' 경고딱지를 찍거나 지울 수 있어요');
         return;
       }
       todoUnlocked = true;
@@ -6637,6 +6864,26 @@ html[data-skin="meonjak"] .craft-only{display:none}
         toast(screenUnlocked[kidId] ? '🔓 사용시간을 바꿀 수 있어요' : '🔒 사용시간을 잠갔어요');
         break;
       case 'screen-plus': stepScreen(el.getAttribute('data-kid'), SCREEN_STEP); break;
+      case 'warn-lock': {
+        kidId = el.getAttribute('data-kid');
+        if (warnUnlocked[kidId]) {
+          warnUnlocked[kidId] = false;
+          renderScreens();
+          toast('🔒 경고딱지를 잠갔어요');
+        } else {
+          warnPinKid = kidId;
+          openTodoPinModal('warn');
+        }
+        break;
+      }
+      case 'warn-slot': {
+        kidId = el.getAttribute('data-kid');
+        if (!warnUnlocked[kidId]) { toast('🔒 수정을 누르고 비밀번호를 입력해 주세요'); return; }
+        var warnN = Number(el.getAttribute('data-n')) || 0;
+        var warnCur = warnCountOf(kidId, currentSundayKey());
+        setWarnCount(kidId, (warnN === warnCur) ? warnCur - 1 : warnN);
+        break;
+      }
       case 'timer-start': startScreenTimer(el.getAttribute('data-kid'), Number(el.getAttribute('data-min')) || 20); break;
       case 'timer-stop': finishScreenTimer(el.getAttribute('data-kid'), 'stop'); break;
       case 'timer-cancel': finishScreenTimer(el.getAttribute('data-kid'), 'cancel'); break;

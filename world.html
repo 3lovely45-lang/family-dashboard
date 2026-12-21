@@ -684,6 +684,19 @@ html[data-resolved="night"] .wish-tray{border-color:rgba(190,220,250,.24)}
 .warn-slot:disabled{cursor:default}
 .warn-status{margin-top:4px;font-size:10.5px;font-weight:800;color:var(--ink-faint);line-height:1.35;letter-spacing:-.2px}
 .warn-box.banned .warn-status{color:#C1502F}
+.warn-reasons{margin-top:5px;display:flex;flex-direction:column;gap:3px}
+.warn-reason-item{display:flex;align-items:flex-start;gap:4px;width:100%;text-align:left;border:1.5px solid #EEDFC8;background:var(--paper);border-radius:8px;padding:3px 6px;font:inherit;font-size:10.5px;font-weight:800;color:#5C4A38;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+.warn-reason-item.empty{color:var(--ink-faint);font-weight:700}
+.warn-reason-item.edit{cursor:pointer}
+.warn-reason-item.edit:active{transform:scale(.98)}
+.warn-reason-num{flex-shrink:0;font-weight:900;color:#B26A00}
+.warn-reason-text{flex:1}
+.fd-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.fd-chip{border:1.5px solid var(--line);background:var(--paper-2);color:var(--ink);border-radius:999px;padding:4px 9px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+.fd-chip.on{background:#FFE0D6;border-color:#EDA68F;color:#A3411F}
+.fd-date-toggle{margin-top:6px;border:1.5px solid var(--line);background:var(--paper-2);color:var(--ink-soft);border-radius:999px;padding:4px 9px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.fd-date-toggle.on{background:#FFF4DC;border-color:#F0C77A;color:#8A5A12}
+.fd-modal-actions button.danger{background:#FFF4F1;border-color:#EBA79B;color:#C1502F}
 .screen-ban-note{font-size:11.5px;font-weight:900;color:#C1502F;margin-top:3px;letter-spacing:-.2px}
 
 /* ---------------- 장보기 ---------------- */
@@ -1807,6 +1820,24 @@ html[data-skin="meonjak"] .craft-only{display:none}
     </div>
   </div>
 </div>
+<!-- ⚠️ 경고 이유 모달 -->
+<div class="fd-modal" id="warnReasonModal" role="dialog" aria-modal="true" aria-labelledby="warnReasonTitle">
+  <div class="fd-modal-card">
+    <h3 class="fd-modal-title" id="warnReasonTitle">⚠️ 경고 이유</h3>
+    <p class="fd-modal-sub" id="warnReasonSub"></p>
+    <div class="fd-chips" id="warnReasonPresets" role="group" aria-label="경고 이유 빠른 선택"></div>
+    <input class="fd-edit" id="warnReasonInput" type="text" maxlength="80" autocomplete="off" aria-label="경고 이유" placeholder="예: 12/21 영양제먹기, 코세척하기 x" style="margin-top:7px" />
+    <button type="button" class="fd-date-toggle" id="warnReasonDateBtn" aria-pressed="false">📅 오늘 날짜 붙이기</button>
+    <div class="fd-modal-actions">
+      <button type="button" id="warnReasonSaveBtn" class="primary">저장</button>
+      <button type="button" id="warnReasonSkipBtn">이유 없이 추가</button>
+    </div>
+    <div class="fd-modal-actions">
+      <button type="button" id="warnReasonRemoveSlotBtn" class="danger">이 칸 취소 (경고 −1)</button>
+      <button type="button" id="closeWarnReasonModal">닫기</button>
+    </div>
+  </div>
+</div>
 <script>
 /* =====================================================================
    우리 가족 마리오 월드 · world.html
@@ -1818,7 +1849,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-21-v21';
+  var APP_BUILD_ID = '2026-12-22-v22';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -5518,6 +5549,11 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var WARN_COUNT_PREFIX = 'sys-warn-';
   var WARN_BAN_PREFIX = 'sys-warn-ban-';
   var WARN_ID_RE = /^sys-warn(-ban)?-([a-z]+)-(\d{4}-\d{2}-\d{2})$/;
+  /* 경고 이유 행: sys-warn-r-{아이}-{일요일}-{칸번호}  text: warnr|아이|일요일|칸번호|이유 */
+  var WARN_REASON_PREFIX = 'sys-warn-r-';
+  var WARN_REASON_ID_RE = /^sys-warn-r-([a-z]+)-(\d{4}-\d{2}-\d{2})-(\d+)$/;
+  var WARN_REASON_PRESETS = ['예의없음', '싸움', '거짓말', '떼쓰기/짜증', '약속 어김', '할 일 미완료', '숙제 안 함'];
+  var WARN_REASON_MAX_LEN = 80;
   var warnUnlocked = { dohyun: false, ihyun: false };
   var warnPinKid = 'dohyun';
 
@@ -5531,6 +5567,86 @@ html[data-skin="meonjak"] .craft-only{display:none}
   }
   function warnCountRowId(kidId, week) { return WARN_COUNT_PREFIX + kidId + '-' + week; }
   function warnBanRowId(kidId, week) { return WARN_BAN_PREFIX + kidId + '-' + week; }
+  function warnReasonRowId(kidId, week, slot) { return WARN_REASON_PREFIX + kidId + '-' + week + '-' + slot; }
+
+  /* 이유 문자열은 '|' 를 공백으로 바꿔 구분자(warnr|아이|주|칸|이유)와 충돌을 막습니다 */
+  function sanitizeWarnReason(reason) {
+    return String(reason == null ? '' : reason).replace(/\|/g, ' ').replace(/\s+/g, ' ').trim().slice(0, WARN_REASON_MAX_LEN);
+  }
+  function warnReasonTextOfRow(row) {
+    var text = String(row && row.text != null ? row.text : '');
+    var m = text.match(/^warnr\|([^|]*)\|([^|]*)\|([^|]*)\|([\s\S]*)$/);
+    return m ? { kidId: m[1], week: m[2], slot: Number(m[3]) || 0, reason: String(m[4] || '').trim() } : null;
+  }
+  /* 그 주(week)에 기록된 경고 이유 { 칸번호: 이유 } */
+  function warnReasonsOf(kidId, week) {
+    var out = {};
+    (state.todos || []).forEach(function (t) {
+      if (!t || String(t.memberId) !== SYS_MEMBER_ID) return;
+      var m = String(t.id == null ? '' : t.id).match(WARN_REASON_ID_RE);
+      if (!m || m[1] !== kidId || m[2] !== week) return;
+      var parsed = warnReasonTextOfRow(t);
+      var slot = Number(m[3]) || 0;
+      if (slot < 1 || slot > WARN_MAX) return;
+      out[slot] = parsed && parsed.reason ? parsed.reason : '';
+    });
+    return out;
+  }
+  /* 경고 5칸 아래에 보여 줄 이유 목록 HTML (잠금 상태에서도 항상 보입니다) */
+  function warnReasonsHtml(kidId, name, count, week, editable) {
+    if (!count) return '';
+    var reasons = warnReasonsOf(kidId, week);
+    var html = '<div class="warn-reasons" role="list" aria-label="' + esc(name) + ' 경고 이유">';
+    for (var i = 1; i <= count; i++) {
+      var reason = reasons[i] || '';
+      var cls = 'warn-reason-item' + (reason ? '' : ' empty') + (editable ? ' edit' : '');
+      var inner = '<span class="warn-reason-num">' + i + '.</span><span class="warn-reason-text">' + esc(reason || '(이유 없음)') + '</span>';
+      html += editable
+        ? '<button type="button" class="' + cls + '" data-act="warn-reason" data-kid="' + kidId + '" data-n="' + i + '" role="listitem" aria-label="' + esc(name + ' 경고 ' + i + '번째 칸 이유 수정') + '">' + inner + '</button>'
+        : '<div class="' + cls + '" role="listitem">' + inner + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+  /* 경고 이유 저장 (빈 문자열이면 그 칸 이유 행을 todo-del 로 지웁니다) */
+  function setWarnReason(kidId, week, slot, reason) {
+    var w = week || currentSundayKey();
+    var s = Math.max(1, Math.min(WARN_MAX, Math.floor(Number(slot) || 0)));
+    var clean = sanitizeWarnReason(reason);
+    var id = warnReasonRowId(kidId, w, s);
+    var row = findSysRow(id);
+    if (!clean) {
+      if (!row) return false;
+      state.todos = (state.todos || []).filter(function (t) { return !(t && String(t.id) === id); });
+      addPendingOp({ t: 'todo-del', id: id });
+      commit();
+      return false;
+    }
+    var text = 'warnr|' + kidId + '|' + w + '|' + s + '|' + clean;
+    if (row) {
+      row.text = text;
+      row.done = false;
+      commit({ t: 'todo-upd', id: id, text: text, memberId: SYS_MEMBER_ID, todo: { id: id, memberId: SYS_MEMBER_ID, text: text, done: false } });
+    } else {
+      var fresh = { id: id, memberId: SYS_MEMBER_ID, text: text, done: false };
+      state.todos.push(fresh);
+      commit({ t: 'todo-add', todo: fresh });
+    }
+    return true;
+  }
+  /* 경고 칸 수가 줄어들어 count 아래로 내려간 이유 행은 todo-del 로 정리합니다 */
+  function pruneWarnReasonsAbove(kidId, week, keepCount) {
+    var drop = (state.todos || []).filter(function (t) {
+      if (!t || String(t.memberId) !== SYS_MEMBER_ID) return false;
+      var m = String(t.id == null ? '' : t.id).match(WARN_REASON_ID_RE);
+      if (!m || m[1] !== kidId || m[2] !== week) return false;
+      return (Number(m[3]) || 0) > keepCount;
+    }).map(function (t) { return String(t.id); });
+    if (!drop.length) return false;
+    state.todos = (state.todos || []).filter(function (t) { return !(t && drop.indexOf(String(t.id)) >= 0); });
+    drop.forEach(function (id) { addPendingOp({ t: 'todo-del', id: id }); });
+    return true;
+  }
 
   function warnCountOf(kidId, week) {
     var row = findSysRow(warnCountRowId(kidId, week || currentSundayKey()));
@@ -5581,6 +5697,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
         '<span class="warn-count">' + count + ' / ' + WARN_MAX + '</span>' +
         '<button type="button" class="warn-lock' + (open ? ' on' : '') + '" data-act="warn-lock" data-kid="' + kidId + '" aria-pressed="' + (open ? 'true' : 'false') + '">' + (open ? '🔓 완료' : '🔒 수정') + '</button></div>' +
       '<div class="warn-slots" role="group" aria-label="' + esc(name + ' 경고 5칸') + '">' + slots + '</div>' +
+      warnReasonsHtml(kidId, name, count, week, open) +
       '<div class="warn-status">' + (banned ? '⛔ ' : '') + esc(status) + '</div>' +
     '</div>';
   }
@@ -5637,6 +5754,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var id = warnCountRowId(kidId, week);
     var text = 'warn|' + kidId + '|' + next + '|' + week;
     var row = findSysRow(id);
+    /* 줄어든 칸 아래로 내려간 이유 행은 함께 정리합니다 */
+    pruneWarnReasonsAbove(kidId, week, next);
     if (row) {
       row.text = text;
       row.done = next >= WARN_MAX;
@@ -5658,6 +5777,175 @@ html[data-skin="meonjak"] .craft-only{display:none}
     return next;
   }
 
+  /* 찍힌 경고 칸 1개를 취소합니다 — 그 칸과 뒤 칸들의 이유 행을 정리하고 뒤 이유를 한 칸씩 앞으로 당깁니다 */
+  function removeWarnSlot(kidId, slot) {
+    var week = currentSundayKey();
+    var cur = warnCountOf(kidId, week);
+    var s = Math.floor(Number(slot) || 0);
+    if (s < 1 || s > cur) return cur;
+    var reasons = warnReasonsOf(kidId, week);
+    var oldIds = [];
+    for (var i = s; i <= cur; i++) oldIds.push(warnReasonRowId(kidId, week, i));
+    var hadOld = (state.todos || []).some(function (t) { return t && oldIds.indexOf(String(t.id)) >= 0; });
+    if (hadOld) {
+      state.todos = (state.todos || []).filter(function (t) { return !(t && oldIds.indexOf(String(t.id)) >= 0); });
+      oldIds.forEach(function (id) { addPendingOp({ t: 'todo-del', id: id }); });
+    }
+    for (var j = s + 1; j <= cur; j++) {
+      var r = sanitizeWarnReason(reasons[j] || '');
+      if (!r) continue;
+      var newSlot = j - 1;
+      var id = warnReasonRowId(kidId, week, newSlot);
+      var text = 'warnr|' + kidId + '|' + week + '|' + newSlot + '|' + r;
+      var fresh = { id: id, memberId: SYS_MEMBER_ID, text: text, done: false };
+      state.todos.push(fresh);
+      addPendingOp({ t: 'todo-add', todo: fresh });
+    }
+    setWarnCount(kidId, cur - 1);
+    return cur - 1;
+  }
+
+  /* ===== ⚠️ 경고 이유 선택·입력 모달 ===== */
+  var warnReasonModal = null; /* { kidId, slot, mode, week, datePrefix } */
+  var WARN_DATE_PREFIX_RE = /^\s*(\d{1,2}\s*[\/월]\s*\d{1,2}\s*일?)/;
+
+  function warnTodayLabel() {
+    var d = kstNow();
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+  function applyWarnDatePrefix(raw, enabled) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!enabled || !text) return text;
+    if (WARN_DATE_PREFIX_RE.test(text)) return text;
+    return warnTodayLabel() + ' ' + text;
+  }
+  function syncWarnPresetChips() {
+    var input = $('#warnReasonInput');
+    var text = String(input && input.value ? input.value : '');
+    $$('#warnReasonPresets .fd-chip').forEach(function (chip) {
+      var label = chip.getAttribute('data-preset') || '';
+      chip.classList.toggle('on', !!label && text.indexOf(label) >= 0);
+    });
+    var dateBtn = $('#warnReasonDateBtn');
+    if (dateBtn) {
+      var on = !!(warnReasonModal && warnReasonModal.datePrefix);
+      dateBtn.classList.toggle('on', on);
+      dateBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      dateBtn.textContent = on
+        ? '📅 오늘 날짜(' + warnTodayLabel() + ') 붙임'
+        : '📅 오늘 날짜(' + warnTodayLabel() + ') 붙이기';
+    }
+  }
+  function buildWarnPresetChips() {
+    var host = $('#warnReasonPresets');
+    if (!host) return;
+    host.innerHTML = '';
+    WARN_REASON_PRESETS.forEach(function (p) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'fd-chip';
+      chip.setAttribute('data-preset', p);
+      chip.textContent = p;
+      chip.addEventListener('click', function () {
+        var input = $('#warnReasonInput');
+        if (!input) return;
+        var cur = String(input.value || '').trim();
+        var parts = cur ? cur.split(/\s*,\s*/).filter(Boolean) : [];
+        var at = parts.indexOf(p);
+        if (at >= 0) parts.splice(at, 1);
+        else parts.push(p);
+        input.value = parts.join(', ');
+        syncWarnPresetChips();
+        input.focus();
+      });
+      host.appendChild(chip);
+    });
+    syncWarnPresetChips();
+  }
+  function openWarnReasonModal(kidId, slot, curCount, week) {
+    var w = week || currentSundayKey();
+    var cur = typeof curCount === 'number' ? curCount : warnCountOf(kidId, w);
+    var s = Math.max(1, Math.min(WARN_MAX, Math.floor(Number(slot) || 0)));
+    var add = s > cur;
+    var name = memberName(kidId);
+    var reasons = warnReasonsOf(kidId, w);
+    warnReasonModal = { kidId: kidId, slot: s, mode: add ? 'add' : 'edit', week: w, datePrefix: false };
+    var title = $('#warnReasonTitle');
+    var sub = $('#warnReasonSub');
+    var input = $('#warnReasonInput');
+    var saveBtn = $('#warnReasonSaveBtn');
+    var skipBtn = $('#warnReasonSkipBtn');
+    var removeBtn = $('#warnReasonRemoveSlotBtn');
+    if (title) title.textContent = (add ? '⚠️ ' : '✏️ ') + name + ' 경고 ' + s + '번째 칸 이유';
+    if (sub) sub.textContent = add
+      ? '저장하면 ' + name + ' 경고가 ' + s + ' / ' + WARN_MAX + '칸이 돼요 · 이유는 나중에 바꿀 수 있어요'
+      : (reasons[s] ? '지금 이유: ' + reasons[s] : '아직 이유가 없어요 · 지금 적어 둘 수 있어요');
+    if (input) input.value = add ? '' : (reasons[s] || '');
+    if (saveBtn) saveBtn.textContent = add ? '저장 (' + name + ' 경고 ' + s + ' / ' + WARN_MAX + ')' : '이유 저장';
+    if (skipBtn) skipBtn.hidden = !add;
+    if (removeBtn) removeBtn.hidden = add;
+    buildWarnPresetChips();
+    fdOpen('warnReasonModal');
+    setTimeout(function () { if (input) input.focus(); }, 160);
+  }
+  function closeWarnReasonModal() {
+    warnReasonModal = null;
+    fdClose('warnReasonModal');
+    var input = $('#warnReasonInput');
+    if (input) input.value = '';
+  }
+  function warnWriteToast(kidId, name, cur, next) {
+    if (next >= WARN_MAX) toast('⚠️ ' + name + ' 경고 5칸! 이번 주 · 다음 주 동영상 시간이 0분이 됐어요');
+    else if (cur >= WARN_MAX) toast('🔓 경고를 줄여서 이번 주·다음 주 0분 잠금을 풀었어요');
+    else toast('⚠️ ' + name + ' 경고 ' + next + ' / ' + WARN_MAX);
+  }
+  function submitWarnReason(skip) {
+    var m = warnReasonModal;
+    if (!m) return;
+    var week = m.week;
+    var kid = m.kidId;
+    var slot = m.slot;
+    var name = memberName(kid);
+    var input = $('#warnReasonInput');
+    if (m.mode === 'add') {
+      var raw = skip ? '' : String(input && input.value ? input.value : '');
+      var text = skip ? '' : applyWarnDatePrefix(raw, m.datePrefix);
+      var cur = warnCountOf(kid, week);
+      var next = setWarnCount(kid, slot);
+      setWarnReason(kid, week, slot, text);
+      var clean = sanitizeWarnReason(text);
+      if (next >= WARN_MAX) toast('⚠️ ' + name + ' 경고 5칸! 이번 주 · 다음 주 동영상 시간이 0분이 됐어요');
+      else if (clean) toast('⚠️ ' + name + ' 경고 ' + next + ' / ' + WARN_MAX + ' · ' + clean.slice(0, 24));
+      else warnWriteToast(kid, name, cur, next);
+      renderScreens();
+      closeWarnReasonModal();
+      return;
+    }
+    var rawEdit = String(input && input.value ? input.value : '');
+    var textEdit = applyWarnDatePrefix(rawEdit, m.datePrefix);
+    var curEdit = warnCountOf(kid, week);
+    setWarnReason(kid, week, slot, textEdit);
+    if (curEdit < slot) setWarnCount(kid, slot);
+    renderScreens();
+    closeWarnReasonModal();
+    toast(sanitizeWarnReason(textEdit)
+      ? '✏️ ' + name + ' 경고 ' + slot + '번째 칸 이유를 저장했어요'
+      : '✏️ ' + name + ' 경고 ' + slot + '번째 칸 이유를 비웠어요');
+  }
+  function submitWarnRemoveSlot() {
+    var m = warnReasonModal;
+    if (!m) return;
+    var week = m.week;
+    var kid = m.kidId;
+    var slot = m.slot;
+    var name = memberName(kid);
+    var cur = warnCountOf(kid, week);
+    if (slot < 1 || slot > cur) { closeWarnReasonModal(); return; }
+    var next = removeWarnSlot(kid, slot);
+    closeWarnReasonModal();
+    warnWriteToast(kid, name, cur, next);
+  }
+
   /* 시트를 받아온 뒤·주가 바뀈을 때: 잠금 상태를 확인하고 지난 주 경고 행을 정리합니다 */
   function checkWarnState() {
     if (!Array.isArray(state.todos)) state.todos = [];
@@ -5676,11 +5964,19 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var drop = [];
     (state.todos || []).forEach(function (t) {
       if (!t || String(t.memberId) !== SYS_MEMBER_ID) return;
-      var m = String(t.id == null ? '' : t.id).match(WARN_ID_RE);
+      var id = String(t.id == null ? '' : t.id);
+      /* 경고 이유 행: 지난주 것이거나, 지금 칸 수(count) 밖으로 밀려난 칸이면 정리합니다 */
+      var rm = id.match(WARN_REASON_ID_RE);
+      if (rm) {
+        if (rm[2] !== week) { drop.push(id); return; }
+        if ((Number(rm[3]) || 0) > warnCountOf(rm[1], week)) drop.push(id);
+        return;
+      }
+      var m = id.match(WARN_ID_RE);
       if (!m) return;
       var isBan = !!m[1];
       var rowWeek = m[3];
-      if (isBan ? rowWeek < week : rowWeek !== week) drop.push(String(t.id));
+      if (isBan ? rowWeek < week : rowWeek !== week) drop.push(id);
     });
     if (!drop.length) return false;
     state.todos = state.todos.filter(function (t) { return !(t && drop.indexOf(String(t.id)) >= 0); });
@@ -6880,8 +7176,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
         kidId = el.getAttribute('data-kid');
         if (!warnUnlocked[kidId]) { toast('🔒 수정을 누르고 비밀번호를 입력해 주세요'); return; }
         var warnN = Number(el.getAttribute('data-n')) || 0;
-        var warnCur = warnCountOf(kidId, currentSundayKey());
-        setWarnCount(kidId, (warnN === warnCur) ? warnCur - 1 : warnN);
+        openWarnReasonModal(kidId, warnN, warnCountOf(kidId, currentSundayKey()));
+        break;
+      }
+      case 'warn-reason': {
+        kidId = el.getAttribute('data-kid');
+        if (!warnUnlocked[kidId]) { toast('🔒 수정을 누르고 비밀번호를 입력해 주세요'); return; }
+        var warnRn = Number(el.getAttribute('data-n')) || 0;
+        openWarnReasonModal(kidId, warnRn, warnCountOf(kidId, currentSundayKey()));
         break;
       }
       case 'timer-start': startScreenTimer(el.getAttribute('data-kid'), Number(el.getAttribute('data-min')) || 20); break;
@@ -6962,6 +7264,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (isTextEntryFocused()) return true;
     var pin = document.getElementById('todoPinModal');
     if (pin && pin.classList.contains('open')) return true;
+    var warnModal = document.getElementById('warnReasonModal');
+    if (warnModal && warnModal.classList.contains('open')) return true;
     if (anyScreenTimerActive()) return true;
     if (pendingOps && pendingOps.length) return true;
     if (pushInFlight) return true;
@@ -7011,6 +7315,19 @@ html[data-skin="meonjak"] .craft-only{display:none}
   bindFd('todoEditInput', 'keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitTodoEdit(); } });
   bindFd('todoEditInput', 'input', function () { var err = $('#todoEditErr'); if (err) err.textContent = ''; });
   bindFd('todoEditModal', 'click', function (e) { if (e.target === this) closeTodoEditModal(); });
+  /* ⚠️ 경고 이유 모달 */
+  bindFd('warnReasonSaveBtn', 'click', function () { submitWarnReason(false); });
+  bindFd('warnReasonSkipBtn', 'click', function () { submitWarnReason(true); });
+  bindFd('warnReasonRemoveSlotBtn', 'click', submitWarnRemoveSlot);
+  bindFd('closeWarnReasonModal', 'click', closeWarnReasonModal);
+  bindFd('warnReasonModal', 'click', function (e) { if (e.target === this) closeWarnReasonModal(); });
+  bindFd('warnReasonInput', 'input', syncWarnPresetChips);
+  bindFd('warnReasonInput', 'keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitWarnReason(false); } });
+  bindFd('warnReasonDateBtn', 'click', function () {
+    if (!warnReasonModal) return;
+    warnReasonModal.datePrefix = !warnReasonModal.datePrefix;
+    syncWarnPresetChips();
+  });
 
   document.addEventListener('change', function (e) {
     var el = e.target;

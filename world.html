@@ -503,6 +503,11 @@ html[data-resolved="night"] .todo-coin{color:#FFE58A;background:#3A3008}
 .todo-item .row-coin{margin-left:auto;display:inline-flex;align-items:center;flex:0 0 auto;padding-top:1px}
 .todo-item .row-coin .coin-ic{width:11px;height:11px;display:block}
 .todo-item .row-coin ~ .x{margin-left:2px}
+/* ⏱️ 아이가 체크한 시각 (v23) — 제목 옆 회색 칩, 줄바꿈 없이 표시 */
+.todo-item span.todo-time{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;padding:0 5px;border-radius:999px;font-size:11px;font-weight:900;line-height:1.5;letter-spacing:0;font-variant-numeric:tabular-nums;text-decoration:none;color:var(--ink-soft);background:var(--paper-2);border:1.2px solid rgba(29,42,68,.24)}
+.todo-item.done span.todo-time{text-decoration:none;color:var(--ink-soft)}
+html[data-resolved="night"] .todo-item span.todo-time{color:#B9CCEA;background:#0C1A33;border-color:rgba(190,220,250,.3)}
+html[data-resolved="night"] .todo-item.done span.todo-time{color:#B9CCEA}
 
 /* 아이별 세로 2열 (넓은 화면 2열 · 폰 1열) */
 .dash-note{display:block;margin:0 2px 6px;text-align:right;font-size:9.5px;color:var(--ink-faint)}
@@ -531,7 +536,7 @@ html[data-resolved="night"] .todo-col{border-color:rgba(190,220,250,.2)}
 .todo-item input:checked::after{content:"";position:absolute;left:3px;top:0.5px;width:4px;height:7px;border-right:2.2px solid #fff;border-bottom:2.2px solid #fff;transform:rotate(40deg)}
 .todo-item{min-width:0}
 .todo-item span{word-break:keep-all;min-width:0}
-.todo-item > span:not(.row-coin){flex:1 1 auto;overflow-wrap:anywhere}
+.todo-item > span:not(.row-coin):not(.todo-time){flex:1 1 auto;overflow-wrap:anywhere}
 .todo-item .row-coin,.todo-item .x{flex:0 0 auto}
 .todo-item.done span{text-decoration:line-through;color:var(--ink-faint)}
 .todo-item .x{margin-left:auto;border:0;background:transparent;color:var(--ink-faint);font-size:12.5px;font-weight:900;cursor:pointer;padding:0 1px;line-height:1}
@@ -977,6 +982,10 @@ html[data-skin="craft"][data-resolved="night"] .todo-coin{color:#B6F0C4;backgrou
 html[data-skin="craft"] .evo-coins .num{color:#116A2C}
 html[data-skin="craft"][data-resolved="night"] .evo-coins .num{color:#8FE8A6}
 html[data-skin="craft"] .todo-item input:checked{background:#3BB252;border-color:#1E7A34}
+html[data-skin="craft"] .todo-item span.todo-time{color:#0F4A24;background:#CDEFC0;border-color:#1E7A34;border-radius:6px}
+html[data-skin="craft"][data-resolved="night"] .todo-item span.todo-time{color:#B6F0C4;background:#1B3E26;border-color:#2E7A44}
+html[data-skin="craft"] .todo-item.done span.todo-time{color:#0F4A24}
+html[data-skin="craft"][data-resolved="night"] .todo-item.done span.todo-time{color:#B6F0C4}
 html[data-skin="craft"] .evo-reset{background:#CDEFC0;color:#0F4A22;border-color:#1E7A34}
 html[data-skin="craft"][data-resolved="night"] .evo-reset{background:#1B3E26;color:#B6F0C4;border-color:#2E7A44}
 .mario-only{display:initial}
@@ -1146,6 +1155,10 @@ html[data-skin="meonjak"] .todo-coin{color:#7A4A2E;background:#FFF4CE;border-col
 html[data-skin="meonjak"] .evo-coins .num{color:#A9761F}
 html[data-skin="meonjak"] .slot.filled{background:#FFF1BC;border-color:#C79A32}
 html[data-skin="meonjak"] .todo-item input:checked{background:#E3899F;border-color:#BB6680}
+html[data-skin="meonjak"] .todo-item span.todo-time{color:#7A4A2E;background:#FFF4CE;border-color:#C79A32}
+html[data-skin="meonjak"][data-resolved="night"] .todo-item span.todo-time{color:#FFE7A8;background:#3B2D45;border-color:#B3892F}
+html[data-skin="meonjak"] .todo-item.done span.todo-time{color:#7A4A2E}
+html[data-skin="meonjak"][data-resolved="night"] .todo-item.done span.todo-time{color:#FFE7A8}
 html[data-skin="meonjak"] .shop-item input:checked{background:#8ED3B4;border-color:#4E9C7E}
 html[data-skin="meonjak"][data-resolved="night"] .dex-sprite{background:#2A2136}
 html[data-skin="meonjak"][data-resolved="night"] .evo-day.on{background:#4A3A22;border-color:#C79A32}
@@ -1849,7 +1862,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-22-v22';
+  var APP_BUILD_ID = '2026-12-22-v23';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -2003,6 +2016,109 @@ html[data-skin="meonjak"] .craft-only{display:none}
       return WEEKDAY_DOWS.indexOf(hwTodayDow()) >= 0 && id.indexOf('wd-' + todayKey() + '-') === 0;
     }
     return true;
+  }
+  /* ⏱️ 아이들 할 일 체크 시각 (2026-12-22 v23)
+     가족할일 시트 sys 행: id 'sys-ttime-{todoId}' · memberId 'sys'
+     text 'ttime|{todoId}|{YYYY-MM-DD}|{HH:mm}' (파이프 구분자 덕분에 시트가 날짜 셀로 바꾸지 않습니다)
+     체크할 때 오늘(KST) 날짜·시각을 남기고, 체크 해제·할 일 삭제·자정 롤오버 때 정리합니다. */
+  var TTIME_KIDS = ['dohyun', 'ihyun'];
+  var TTIME_ID_PREFIX = 'sys-ttime-';
+  var TTIME_TEXT_PREFIX = 'ttime|';
+  var TTIME_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  var TTIME_HHMM_RE = /^\d{2}:\d{2}$/;
+
+  function ttimeRowIdOf(todoId) {
+    return TTIME_ID_PREFIX + String(todoId == null ? '' : todoId);
+  }
+  function ttimeInfoOf(row) {
+    if (!row || typeof row !== 'object') return null;
+    if (String(row.memberId == null ? '' : row.memberId) !== 'sys') return null;
+    var id = String(row.id == null ? '' : row.id);
+    if (id.indexOf(TTIME_ID_PREFIX) !== 0) return null;
+    var text = String(row.text == null ? '' : row.text);
+    if (text.indexOf(TTIME_TEXT_PREFIX) !== 0) return null;
+    var parts = text.split('|');
+    if (parts.length < 4) return null;
+    var hhmm = parts[parts.length - 1];
+    var day = parts[parts.length - 2];
+    var todoId = parts.slice(1, parts.length - 2).join('|');
+    if (!todoId || !TTIME_DAY_RE.test(day) || !TTIME_HHMM_RE.test(hhmm)) return null;
+    return { todoId: todoId, day: day, hhmm: hhmm };
+  }
+  function ttimeRowForTodo(todoId) {
+    var want = ttimeRowIdOf(todoId);
+    var list = Array.isArray(state.todos) ? state.todos : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id) === want) return list[i];
+    }
+    return null;
+  }
+  /* done === true 이고 오늘 날짜의 체크 기록이 있을 때만 'HH:mm' (v23 이전 체크분은 표시하지 않음) */
+  function todoCheckedTimeToday(todo) {
+    if (!todo || !todo.done) return '';
+    var info = ttimeInfoOf(ttimeRowForTodo(todo.id));
+    if (!info || info.day !== todayKey() || info.todoId !== String(todo.id)) return '';
+    return info.hhmm;
+  }
+  /* 체크 → 오늘 날짜·시각 행을 만들거나 갱신 / 체크 해제 → 행 삭제. pendingOps에 넣을 op를 돌려줍니다 */
+  function applyTodoCheckedTime(todo) {
+    if (!todo || typeof todo !== 'object') return null;
+    if (!Array.isArray(state.todos)) state.todos = [];
+    if (TTIME_KIDS.indexOf(String(todo.memberId)) < 0) return null;
+    var wantId = ttimeRowIdOf(todo.id);
+    var idx = -1;
+    for (var i = 0; i < state.todos.length; i++) {
+      if (state.todos[i] && String(state.todos[i].id) === wantId) { idx = i; break; }
+    }
+    if (todo.done) {
+      var now = kstNow();
+      var day = todayKey();
+      var hhmm = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+      var text = TTIME_TEXT_PREFIX + String(todo.id) + '|' + day + '|' + hhmm;
+      var row = { id: wantId, memberId: 'sys', text: text, done: false };
+      if (idx >= 0) {
+        state.todos[idx] = Object.assign({}, state.todos[idx], row);
+        return { t: 'todo-upd', id: wantId, text: text, memberId: 'sys', todo: row };
+      }
+      state.todos.push(row);
+      return { t: 'todo-add', todo: row };
+    }
+    if (idx >= 0) {
+      state.todos.splice(idx, 1);
+      return { t: 'todo-del', id: wantId };
+    }
+    return null;
+  }
+  /* 할 일 자체를 지울 때 그 할 일의 체크 시각 행도 함께 정리합니다 */
+  function dropTodoCheckedTime(todoId) {
+    if (!Array.isArray(state.todos)) return null;
+    var wantId = ttimeRowIdOf(todoId);
+    var before = state.todos.length;
+    state.todos = state.todos.filter(function (x) { return !(x && String(x.id) === wantId); });
+    if (state.todos.length === before) return null;
+    return { t: 'todo-del', id: wantId };
+  }
+  /* 자정 롤오버 정리 대상: 오늘이 아닌 기록, 그리고 매일 리셋되는 할 일의 기록 */
+  function shouldDropTtimeRow(row, todos, keepDay) {
+    var info = ttimeInfoOf(row);
+    if (!info) return false;
+    if (keepDay && info.day !== keepDay) return true;
+    var list = Array.isArray(todos) ? todos : [];
+    var target = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id) === info.todoId) { target = list[i]; break; }
+    }
+    return !!(target && isDailyResetTodo(target));
+  }
+  function pruneTodoCheckedTimes(todos, keepDay) {
+    var list = Array.isArray(todos) ? todos : [];
+    var dropped = [];
+    var kept = list.filter(function (row) {
+      if (!ttimeInfoOf(row)) return true;
+      if (shouldDropTtimeRow(row, list, keepDay)) { dropped.push(String(row.id)); return false; }
+      return true;
+    });
+    return { todos: kept, dropped: dropped };
   }
   function hwIdOf(dateKey, kidId, idx) {
     return 'hw-' + dateKey + '-' + kidId + '-' + idx;
@@ -2596,6 +2712,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
           /* 다른 기기가 이미 오늘(또는 그 뒤)로 리셋했다면 오늘 새로 체크한 항목을 다시 지우지 않습니다 */
           if (srvDay && opDay && srvDay >= opDay) break;
           next.todos.forEach(function (x) { if (isDailyResetTodo(x)) x.done = false; });
+          next.todos = next.todos.filter(function (x) { return !shouldDropTtimeRow(x, next.todos, opDay); });
           upsertTodo({ id: DAILY_RESET_MARKER_ID, memberId: SYS_MEMBER_ID, text: op.markerText || dailyResetText(opDay), done: false });
           break;
         }
@@ -5024,9 +5141,11 @@ html[data-skin="meonjak"] .craft-only{display:none}
         (needReset ? '<button type="button" class="evo-reset" data-act="evo-reset" data-kid="' + memberId + '">🔄 오늘 할 일 새로 시작</button>' : '') +
         '<div class="todo-list">' +
           (shown.length ? shown.map(function (t) {
+            var checkedAt = todoCheckedTimeToday(t);
             return '<label class="todo-item' + (t.done ? ' done' : '') + '">' +
               '<input type="checkbox" data-check="todo" data-id="' + esc(t.id) + '"' + (t.done ? ' checked' : '') + ' aria-label="' + esc(t.text) + '" />' +
               '<span>' + esc(t.text || '할 일') + '</span>' +
+              (checkedAt ? '<span class="todo-time" title="체크한 시각 ' + esc(checkedAt) + '" aria-label="체크한 시각 ' + esc(checkedAt) + '">' + esc(checkedAt) + '</span>' : '') +
               (isKid ? '<span class="row-coin" aria-hidden="true">' + unitIcon(!!t.done) + '</span>' : '') +
               (todoUnlocked
                 ? '<button type="button" class="pen" data-act="todo-edit" data-id="' + esc(t.id) + '" aria-label="' + esc(t.text) + ' 수정">✏️</button>' +
@@ -6216,6 +6335,12 @@ html[data-skin="meonjak"] .craft-only{display:none}
     state.todos.forEach(function (t) {
       if (isDailyResetTodo(t) && t.done) { t.done = false; cleared += 1; }
     });
+    /* ⏱️ 전날 체크 시각 행과 매일 리셋되는 할 일의 시각 행을 정리합니다 (시트 행이 쌓이지 않도록) */
+    var prunedTimes = pruneTodoCheckedTimes(state.todos, today);
+    if (prunedTimes.dropped.length) {
+      state.todos = prunedTimes.todos;
+      prunedTimes.dropped.forEach(function (id) { addPendingOp({ t: 'todo-del', id: id }); });
+    }
     marker.text = dailyResetText(today);
     commit({ t: 'daily-todo-reset', date: today, markerText: marker.text });
     renderTodos();
@@ -6949,7 +7074,11 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var changed = [];
     kidTodos(kidId).forEach(function (t) { if (t.done) { t.done = false; changed.push(t.id); } });
     if (!changed.length) { toast('오늘 할 일이 이미 모두 비어 있어요'); return; }
-    changed.forEach(function (id) { addPendingOp({ t: 'todo-tog', id: id, done: false }); });
+    changed.forEach(function (id) {
+      addPendingOp({ t: 'todo-tog', id: id, done: false });
+      var timeDelOp = dropTodoCheckedTime(id);
+      if (timeDelOp) addPendingOp(timeDelOp);
+    });
     syncEvoFor(kidId);
     commit();
     refreshTodoArea();
@@ -6978,6 +7107,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (String(t.id || '').indexOf('wd-') === 0) {
       togOp.todo = { id: t.id, memberId: t.memberId, text: t.text, done: t.done };
     }
+    /* ⏱️ 도현·이현이 체크하면 그 시각을 sys-ttime 행으로 함께 남기고, 체크를 풀면 지웁니다 */
+    var timeOp = applyTodoCheckedTime(t);
+    if (timeOp) addPendingOp(timeOp);
     commit(togOp);
     var clear = awardDailyAllClear(t.memberId);
     refreshTodoArea();
@@ -7014,6 +7146,9 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!t) return;
     state.todos = state.todos.filter(function (x) { return !x || String(x.id) !== String(id); });
     syncEvoFor(t.memberId);
+    /* 그 할 일의 체크 시각 행(sys-ttime-*)도 함께 지웁니다 */
+    var timeDelOp = dropTodoCheckedTime(id);
+    if (timeDelOp) addPendingOp(timeDelOp);
     commit({ t: 'todo-del', id: id });
     refreshTodoArea();
     toast('할 일을 지웠어요');

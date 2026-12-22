@@ -762,6 +762,24 @@
       text-decoration: line-through;
     }
 
+    /* ⏱️ 아이가 체크한 시각 (v23) — 연한 민트 칩, 줄바꿈 없이 제목 옆에 붙습니다 */
+    .todo-time {
+      flex-shrink: 0;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid #D7E7DB;
+      background: #EDF4EE;
+      color: #6E8577;
+      font-size: 11.5px;
+      font-weight: 800;
+      line-height: 1.5;
+      letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
     .todo-actions {
       display: flex;
       align-items: center;
@@ -5559,7 +5577,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-22-v22';
+    const APP_BUILD_ID = '2026-12-22-v23';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -5679,6 +5697,108 @@
         return WEEKDAY_DOWS.indexOf(todayDowKey()) >= 0 && id.indexOf('wd-' + todayDateKey() + '-') === 0;
       }
       return true;
+    }
+
+    // ⏱️ 아이들 할 일 체크 시각 (2026-12-22 v23)
+    //    가족할일 시트 sys 행:  id 'sys-ttime-{todoId}' · memberId 'sys'
+    //    text 'ttime|{todoId}|{YYYY-MM-DD}|{HH:mm}' (파이프 구분자 덕분에 시트가 날짜 셀로 바꾸지 않습니다)
+    //    체크할 때 오늘(KST) 날짜·시각을 남기고, 체크 해제·할 일 삭제·자정 롤오버 때 정리합니다.
+    const TTIME_KIDS = ['dohyun', 'ihyun'];
+    const TTIME_ID_PREFIX = 'sys-ttime-';
+    const TTIME_TEXT_PREFIX = 'ttime|';
+    const TTIME_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const TTIME_HHMM_RE = /^\d{2}:\d{2}$/;
+
+    function ttimeRowIdOf(todoId) {
+      return TTIME_ID_PREFIX + String(todoId == null ? '' : todoId);
+    }
+
+    function ttimeInfoOf(row) {
+      if (!row || typeof row !== 'object') return null;
+      if (String(row.memberId == null ? '' : row.memberId) !== 'sys') return null;
+      const id = String(row.id == null ? '' : row.id);
+      if (id.indexOf(TTIME_ID_PREFIX) !== 0) return null;
+      const text = String(row.text == null ? '' : row.text);
+      if (text.indexOf(TTIME_TEXT_PREFIX) !== 0) return null;
+      const parts = text.split('|');
+      if (parts.length < 4) return null;
+      const hhmm = parts[parts.length - 1];
+      const day = parts[parts.length - 2];
+      const todoId = parts.slice(1, parts.length - 2).join('|');
+      if (!todoId || !TTIME_DAY_RE.test(day) || !TTIME_HHMM_RE.test(hhmm)) return null;
+      return { todoId: todoId, day: day, hhmm: hhmm };
+    }
+
+    function ttimeRowForTodo(todoId) {
+      const want = ttimeRowIdOf(todoId);
+      const list = Array.isArray(state.todos) ? state.todos : [];
+      return list.filter(t => t && String(t.id) === want)[0] || null;
+    }
+
+    // done === true 이고 오늘 날짜의 체크 기록이 있을 때만 'HH:mm' 을 돌려줍니다 (v23 이전 체크분은 표시하지 않음)
+    function todoCheckedTimeToday(todo) {
+      if (!todo || !todo.done) return '';
+      const info = ttimeInfoOf(ttimeRowForTodo(todo.id));
+      if (!info || info.day !== todayDateKey() || info.todoId !== String(todo.id)) return '';
+      return info.hhmm;
+    }
+
+    // 체크 → 오늘 날짜·시각 행을 만들거나 갱신 / 체크 해제 → 행 삭제. pendingOps에 넣을 op를 돌려줍니다
+    function applyTodoCheckedTime(todo) {
+      if (!todo || typeof todo !== 'object') return null;
+      if (!Array.isArray(state.todos)) state.todos = [];
+      if (TTIME_KIDS.indexOf(String(todo.memberId)) < 0) return null;
+      const wantId = ttimeRowIdOf(todo.id);
+      const idx = state.todos.findIndex(x => x && String(x.id) === wantId);
+      if (todo.done) {
+        const now = kstDateNow();
+        const day = todayDateKey();
+        const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        const text = TTIME_TEXT_PREFIX + String(todo.id) + '|' + day + '|' + hhmm;
+        const row = { id: wantId, memberId: 'sys', text: text, done: false };
+        if (idx >= 0) {
+          state.todos[idx] = Object.assign({}, state.todos[idx], row);
+          return { t: 'todo-upd', id: wantId, text: text, memberId: 'sys', todo: row };
+        }
+        state.todos.push(row);
+        return { t: 'todo-add', todo: row };
+      }
+      if (idx >= 0) {
+        state.todos.splice(idx, 1);
+        return { t: 'todo-del', id: wantId };
+      }
+      return null;
+    }
+
+    // 할 일 자체를 지울 때 그 할 일의 체크 시각 행도 함께 정리합니다
+    function dropTodoCheckedTime(todoId) {
+      if (!Array.isArray(state.todos)) return null;
+      const wantId = ttimeRowIdOf(todoId);
+      const before = state.todos.length;
+      state.todos = state.todos.filter(x => !(x && String(x.id) === wantId));
+      if (state.todos.length === before) return null;
+      return { t: 'todo-del', id: wantId };
+    }
+
+    // 자정 롤오버 정리 대상: 오늘이 아닌 기록, 그리고 매일 리셋되는 할 일의 기록
+    function shouldDropTtimeRow(row, todos, keepDay) {
+      const info = ttimeInfoOf(row);
+      if (!info) return false;
+      if (keepDay && info.day !== keepDay) return true;
+      const list = Array.isArray(todos) ? todos : [];
+      const target = list.filter(x => x && String(x.id) === info.todoId)[0] || null;
+      return !!(target && isDailyResetTodo(target));
+    }
+
+    function pruneTodoCheckedTimes(todos, keepDay) {
+      const list = Array.isArray(todos) ? todos : [];
+      const dropped = [];
+      const kept = list.filter(row => {
+        if (!ttimeInfoOf(row)) return true;
+        if (shouldDropTtimeRow(row, list, keepDay)) { dropped.push(String(row.id)); return false; }
+        return true;
+      });
+      return { todos: kept, dropped: dropped };
     }
 
     function hwIdOf(dateKey, kid, idx) {
@@ -8142,9 +8262,14 @@
         items.forEach(t => {
           const row = document.createElement('div');
           row.className = 'todo-row' + (t.done ? ' done' : '');
+          const checkedAt = todoCheckedTimeToday(t);
+          const timeBadge = checkedAt
+            ? `<span class="todo-time" title="체크한 시각 ${checkedAt}" aria-label="체크한 시각 ${checkedAt}">${checkedAt}</span>`
+            : '';
           row.innerHTML = `
             <button class="todo-toggle" type="button" aria-label="${t.done ? '완료 취소' : '완료 체크'}">✓</button>
             <button class="todo-text" type="button">${escapeHtml(t.text)}</button>
+            ${timeBadge}
             <div class="todo-actions">
               <button class="todo-icon-btn edit" type="button" aria-label="할 일 수정">✏️</button>
               <button class="todo-icon-btn del" type="button" aria-label="할 일 삭제">✕</button>
@@ -8172,6 +8297,9 @@
       if (String(t.id || '').indexOf('wd-') === 0) {
         togOp.todo = { id: t.id, memberId: t.memberId, text: t.text, done: t.done };
       }
+      // ⏱️ 도현·이현이 체크하면 그 시각을 sys-ttime 행으로 함께 남기고, 체크를 풀면 지웁니다
+      const timeOp = applyTodoCheckedTime(t);
+      if (timeOp) addPendingOp(timeOp);
       saveState(togOp);
       const clearWin = awardDailyAllClear(t.memberId);
       renderTodos();
@@ -8189,6 +8317,9 @@
       const removed = state.todos.splice(idx, 1)[0];
       // 마지막 할 일을 지워 그 아이의 오늘 할 일 목록이 달라졌을 수 있어요
       syncEvoFor(removed.memberId);
+      // 그 할 일의 체크 시각 행(sys-ttime-*)도 함께 지웁니다
+      const timeDelOp = dropTodoCheckedTime(removed.id);
+      if (timeDelOp) addPendingOp(timeDelOp);
       saveState({ t: 'todo-del', id: id });
       renderTodos();
       showToast(`'${removed.text}' 할 일을 지웠어요`);
@@ -9305,6 +9436,12 @@
       state.todos.forEach(t => {
         if (isDailyResetTodo(t) && t.done) { t.done = false; cleared += 1; }
       });
+      // ⏱️ 전날 체크 시각 행과 매일 리셋되는 할 일의 시각 행을 정리합니다 (시트 행이 쌓이지 않도록)
+      const prunedTimes = pruneTodoCheckedTimes(state.todos, today);
+      if (prunedTimes.dropped.length) {
+        state.todos = prunedTimes.todos;
+        prunedTimes.dropped.forEach(id => addPendingOp({ t: 'todo-del', id: id }));
+      }
       marker.text = dailyResetText(today);
       saveState({ t: 'daily-todo-reset', date: today, markerText: marker.text });
       checkAppaExercisePenalty();
@@ -10333,6 +10470,7 @@
             // 다른 기기가 이미 오늘(또는 그 뒤)로 리셋했다면, 오늘 새로 체크한 항목을 다시 지우지 않습니다
             if (srvDay && opDay && srvDay >= opDay) break;
             next.todos.forEach(x => { if (isDailyResetTodo(x)) x.done = false; });
+            next.todos = next.todos.filter(x => !shouldDropTtimeRow(x, next.todos, opDay));
             upsertTodo({ id: DAILY_RESET_MARKER_ID, memberId: SYS_MEMBER_ID, text: op.markerText || dailyResetText(opDay), done: false });
             break;
           }

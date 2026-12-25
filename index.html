@@ -5577,7 +5577,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-22-v23';
+    const APP_BUILD_ID = '2026-12-25-v24-dohyun-v2';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -5641,7 +5641,7 @@
         sun: ['센클 숙제', '수학', '국어', '주산', '일기', '샤워하기']
       }
     };
-    const HW_KIDS = ['dohyun', 'ihyun'];
+    const HW_KIDS = ['ihyun'];   // 도현 숙제는 새 전용 백엔드(도현 기록장)가 관리
     const HW_DROP_IDS = ['t-d1', 't-i1', 't-d2', 't-i2'];
     const HW_DROP_TEXT = '오늘 할일 공부하기';
     const DOW_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -5694,6 +5694,8 @@
       if (!t || t.memberId !== memberId) return false;
       const id = String(t.id == null ? '' : t.id);
       if (id.indexOf('wd-') === 0) {
+        // 새 도현 백엔드는 그날 해당하는 항목만 내려주므로(wd-dohyun-notice) 그대로 보여 줍니다
+        if (isDohyunTodoId(id)) return true;
         return WEEKDAY_DOWS.indexOf(todayDowKey()) >= 0 && id.indexOf('wd-' + todayDateKey() + '-') === 0;
       }
       return true;
@@ -5827,8 +5829,7 @@
     // 🌅 매일 자정에 체크가 풀리는 고정 하루 할 일 (영양제·코세척)
     //    시트에 없으면 새로 넣고, 찍고 지워도 다음에 다시 사라지지 않게 아이디를 고정해 둡니다
     const DAILY_FIXED_TODOS = [
-      { id: 'daily-dohyun-nutrient', memberId: 'dohyun', text: '영양제먹기' },
-      { id: 'daily-dohyun-nosesalt', memberId: 'dohyun', text: '코세척하기' },
+      // 도현의 영양제·코세척은 새 전용 백엔드 items(daily)가 날짜별 checks 로 관리합니다
       { id: 'daily-ihyun-nutrient', memberId: 'ihyun', text: '영양제먹기' },
       { id: 'daily-ihyun-help', memberId: 'ihyun', text: '다른사람 도와주기' }
     ];
@@ -5870,6 +5871,8 @@
         if (!t || typeof t !== 'object') { changed = true; return; }
         // 집안 공지('notice')와 시스템 마커('sys')는 할 일 계산에서 늘 그대로 보존합니다
         if (t.memberId === 'notice' || t.memberId === 'sys') { kept.push(t); return; }
+        // 도현 항목은 새 전용 백엔드 스냅샷에서 파생한 것이라 옛 규칙으로 건드리지 않습니다
+        if (isDohyunTodo(t)) { kept.push(t); return; }
         const id = String(t.id == null ? '' : t.id);
         const text = String(t.text == null ? '' : t.text).trim();
         if (HW_DROP_IDS.indexOf(id) >= 0 || text === HW_DROP_TEXT) { changed = true; return; }
@@ -5952,6 +5955,259 @@
     const SCREEN_TIME_IDS = ['dohyun', 'ihyun'];
     const SCREEN_TIME_LIMITS = { dohyun: 420, ihyun: 270 };
     let lastLocalMutationAt = 0;
+
+
+    // ===== 🍄 도현 전용 기록장(새 서도현 백엔드) 연동 어댑터 =====
+    //  · 도현 데이터는 새 Apps Script /exec(전용 시트)만 읽고 씁니다.
+    //    GET 스냅샷 → 화면이 쓰는 기존 모양(state.todos 등)으로 파생해 얹고,
+    //    모든 변경은 action 단위 POST(pin 서버 검증)만 보냅니다.
+    //    pendingOps(옛 가족 시트)에는 도현 항목을 절대 싣지 않습니다.
+    const DOHYUN_API_URL = 'https://script.google.com/macros/s/AKfycbw-5XXpVoGAplFG1_eXB94Idb-hRzPDn31BL1KstmBnhzLqiikNO7R_TaPaq4ZsBgipEg/exec';
+    const DOHYUN_PIN_CODE = '2580';
+    const DOHYUN_DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+    let dohyunSnap = null;
+    let dohyunSyncKind = 'loading';   // loading | saving | ok | error
+    let dohyunItemIdSet = new Set();
+    let dohyunPin = '';               // 🔒 수정(2580)을 풀었을 때 메모리에만 보관
+    const oldDohyunSentinel = { stars: null, screen: null };  // 옛 시트에 마지막으로 있던 도현 값(덮어쓰지 않기용)
+
+    function isDohyunTodoId(id) {
+      const s = String(id == null ? '' : id);
+      if (!s) return false;
+      if (dohyunItemIdSet.has(s)) return true;
+      if (s === 't-d3' || s === 'daily-dohyun-nutrient' || s === 'daily-dohyun-nosesalt') return true;
+      if (s === 'wd-dohyun-notice' || /^wd-\d{4}-\d{2}-\d{2}-dohyun-notice$/.test(s)) return true;
+      if (/^hw-\d{4}-\d{2}-\d{2}-dohyun-\d+$/.test(s)) return true;
+      if (/^hw-(mon|tue|wed|thu|fri|sat|sun)-\d+$/.test(s)) return true;
+      if (/^wish-dohyun-/.test(s)) return true;
+      if (/^evo-dohyun-\d{4}-\d{2}-\d{2}$/.test(s) || /^evosum-dohyun-/.test(s) || s === 'evototal-dohyun') return true;
+      if (s === 'oclear-total-dohyun' || /^oclear-dohyun-\d{4}-\d{2}-\d{2}$/.test(s)) return true;
+      if (/^sys-warn-dohyun-\d{4}-\d{2}-\d{2}$/.test(s)) return true;
+      if (/^sys-warn-ban-dohyun-\d{4}-\d{2}-\d{2}$/.test(s)) return true;
+      if (/^sys-warn-r-dohyun-\d{4}-\d{2}-\d{2}-\d+$/.test(s)) return true;
+      if (s.indexOf('sys-ttime-') === 0) return isDohyunTodoId(s.slice('sys-ttime-'.length));
+      return false;
+    }
+    function isDohyunTodo(t) {
+      if (!t || typeof t !== 'object') return false;
+      const mid = String(t.memberId == null ? '' : t.memberId);
+      if (mid === 'dohyun' || mid === 'wish_dohyun') return true;
+      if (mid === 'evo' && /^dohyun\|/.test(String(t.text == null ? '' : t.text))) return true;
+      return isDohyunTodoId(t.id);
+    }
+    function stripDohyunForOld(todos) {
+      return (Array.isArray(todos) ? todos : []).filter(t => !isDohyunTodo(t));
+    }
+    function dohyunDowOf(dateStr) {
+      const p = String(dateStr || '').split('-');
+      const d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      return DOHYUN_DAY_KEYS[d.getDay()] || 'sun';
+    }
+    function dohyunItemsForDate(snap, dateStr) {
+      const sn = snap || dohyunSnap || {};
+      const dow = dohyunDowOf(dateStr);
+      const isWd = WEEKDAY_DOWS.indexOf(dow) >= 0;
+      return (sn.items || []).filter(it => {
+        if (!it || it.active === false) return false;
+        if (it.scope === 'daily' || it.scope === 'custom') return true;
+        if (it.scope === 'weekday') return isWd;
+        if (it.scope === 'hw') return String(it.weekday || '') === dow;
+        return false;
+      }).sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || (String(a.id) < String(b.id) ? -1 : 1));
+    }
+    function dohyunWishText(w) {
+      if (!w || w.status !== 'used') return String((w && w.title) || '');
+      const base = String(w.title || w.used_memo || '').trim();
+      const m = String(w.used_at || '').match(/^\d{4}-(\d{1,2})-(\d{1,2})/);
+      let md = '';
+      if (m) md = Number(m[1]) + '/' + Number(m[2]);
+      else { const k = kstDateNow(); md = (k.getMonth() + 1) + '/' + k.getDate(); }
+      return (base || '소원권') + ' (' + md + ' 사용)';
+    }
+    function overlayDohyunState() {
+      const sn = dohyunSnap;
+      if (!sn || !sn.ok) return;
+      dohyunItemIdSet = new Set((sn.items || []).map(it => String(it.id)));
+      if (!Array.isArray(state.todos)) state.todos = [];
+      state.todos = state.todos.filter(t => !isDohyunTodo(t));
+      const date = sn.serverDate || todayDateKey();
+      const checks = {};
+      (sn.checks || []).forEach(c => { if (c && c.date === date) checks[String(c.item_id)] = c; });
+      const rows = [];
+      dohyunItemsForDate(sn, date).forEach(it => {
+        rows.push({ id: String(it.id), memberId: 'dohyun', text: String(it.title || ''), done: !!checks[String(it.id)] });
+      });
+      (sn.checks || []).forEach(c => {
+        if (!c || c.date !== date || !c.done_time) return;
+        rows.push({ id: 'sys-ttime-' + c.item_id, memberId: 'sys', text: 'ttime|' + c.item_id + '|' + date + '|' + c.done_time, done: false });
+      });
+      (sn.wishes || []).forEach(w => {
+        rows.push({ id: String(w.id), memberId: 'wish_dohyun', text: dohyunWishText(w), done: w.status === 'used' });
+      });
+      ((sn.evolution && sn.evolution.dates) || []).forEach(dt => {
+        rows.push({ id: 'evo-dohyun-' + dt, memberId: 'evo', text: 'dohyun|' + dt, done: true });
+      });
+      const oc = sn.oclear || {};
+      rows.push({ id: 'oclear-total-dohyun', memberId: 'sys', text: 'oclear|count|dohyun|' + (Number(oc.total) || 0), done: true });
+      (oc.log || []).forEach(l => {
+        rows.push({ id: 'oclear-dohyun-' + l.date, memberId: 'sys', text: 'oclear|dohyun|' + l.date, done: true });
+      });
+      const week = sn.weekStart || currentSundayKey();
+      const warns = (sn.warnings || []).slice().sort((a, b) => (Number(a.slot) || 0) - (Number(b.slot) || 0));
+      rows.push({ id: 'sys-warn-dohyun-' + week, memberId: 'sys', text: 'warn|dohyun|' + warns.length + '|' + week, done: warns.length >= 5 });
+      warns.forEach((w, i) => {
+        const slot = Number(w.slot) || (i + 1);
+        rows.push({ id: 'sys-warn-r-dohyun-' + week + '-' + slot, memberId: 'sys', text: 'warnr|dohyun|' + week + '|' + slot + '|' + String(w.reason || ''), done: false });
+      });
+      (sn.bans || []).forEach(b => {
+        rows.push({ id: 'sys-warn-ban-dohyun-' + b.week_start, memberId: 'sys', text: 'warnban|dohyun|' + b.week_start + '|' + String(b.source_week || ''), done: true });
+      });
+      rows.forEach(r => state.todos.push(r));
+      const dm = state.members.find(m => m && m.id === 'dohyun');
+      if (dm) dm.stars = Math.max(0, Math.min(5, Math.floor(Number(sn.config && sn.config.stars) || 0)));
+      if (!state.screenTime || typeof state.screenTime !== 'object') state.screenTime = { dohyun: 0, ihyun: 0 };
+      const cfg = sn.config || {};
+      state.screenTime.dohyun = cfg.banned ? 0 : Math.max(0, Math.min(420, Math.floor(Number(cfg.screen_time_min) || 0)));
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+    function paintDohyunSync() {
+      const map = { loading: ['연결 중…', '#c9b8a6'], saving: ['저장 중…', '#f0b44c'], ok: ['동기화됨', '#28a745'], error: ['오류', '#e5484d'] };
+      const pair = map[dohyunSyncKind] || map.loading;
+      document.querySelectorAll('[data-dohyun-sync]').forEach(el => {
+        const t = el.querySelector('.dohyun-sync-text'); if (t) t.textContent = pair[0];
+        const d = el.querySelector('.dohyun-sync-dot'); if (d) d.style.background = pair[1];
+        el.setAttribute('title', '도현 기록장 동기화: ' + pair[0]);
+      });
+    }
+    function setDohyunSync(kind) { dohyunSyncKind = kind; paintDohyunSync(); }
+    function dohyunAfterSync() {
+      try {
+        if (isTextEntryFocused()) { pendingRemoteRender = true; return; }
+        renderAll();
+      } catch (e) { console.warn(e); }
+    }
+    function dohyunPoll() {
+      if (document.hidden) return;
+      dohyunFetch(true).then(j => { if (j) dohyunAfterSync(); });
+    }
+    async function dohyunFetch(silent) {
+      if (!silent) setDohyunSync('loading');
+      try {
+        const res = await fetch(DOHYUN_API_URL + '?_=' + Date.now(), { cache: 'no-store' });
+        if (!res || !res.ok) throw new Error('dohyun ' + (res && res.status));
+        const data = await res.json();
+        if (!data || !data.ok) throw new Error('dohyun bad');
+        dohyunSnap = data;
+        overlayDohyunState();
+        setDohyunSync('ok');
+        return data;
+      } catch (e) {
+        setDohyunSync('error');
+        return null;
+      }
+    }
+    async function dohyunPost(body) {
+      setDohyunSync('saving');
+      try {
+        const res = await fetch(DOHYUN_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(body),
+          cache: 'no-store'
+        });
+        const data = await res.json();
+        if (!data || data.ok === false) {
+          setDohyunSync('error');
+          if (data && data.error === 'pin') { dohyunPin = ''; showToast('🔒 비밀번호가 맞지 않아요'); }
+          else if (data && data.message) showToast('⚠️ ' + data.message);
+          return data || { ok: false };
+        }
+        dohyunSnap = data;
+        overlayDohyunState();
+        setDohyunSync('ok');
+        return data;
+      } catch (e) {
+        setDohyunSync('error');
+        showToast('도현 기록장 저장에 실패했어요 · 잠시 뒤 다시 시도해 주세요');
+        return { ok: false, error: 'network' };
+      }
+    }
+    function dohyunPinForPost() { return dohyunPin || DOHYUN_PIN_CODE; }
+    function dohyunSetScreen(next) {
+      const minutes = Math.max(0, Math.min(420, Math.round(Number(next) || 0)));
+      state.screenTime.dohyun = minutes;
+      renderScreenTime();
+      dohyunPost({ action: 'set_screen_time', minutes: minutes, pin: dohyunPinForPost() }).then(j => {
+        if (j && j.ok) { renderScreenTime(); renderWarn(); }
+      });
+    }
+    function dohyunToggleTodo(t) {
+      const want = !t.done;
+      const date = (dohyunSnap && dohyunSnap.serverDate) || todayDateKey();
+      t.done = want;
+      renderTodos();
+      dohyunPost({ action: 'toggle_check', date: date, item_id: String(t.id), done: want }).then(j => {
+        if (!j || !j.ok) { renderAll(); return; }
+        renderTodos(); renderStickers(); renderScreenTime(); renderWarn();
+        const oc = (dohyunSnap && dohyunSnap.oclear) || {};
+        if (want && j.allDone) {
+          if (j.wish_granted) showToast('🎉 하루 올클리어 10칸 완성! 소원권 1장을 받았어요 🎟️');
+          else showToast('🌞 도현 오늘 할 일 올클리어! +1 (' + (Number(oc.current) || 0) + '/' + OLCLEAR_MAX + ')');
+          celebrateTodoCheck('dohyun');
+        } else if (want) {
+          showToast('할 일을 완료했어요 ✓');
+          celebrateTodoCheck('dohyun');
+        } else {
+          showToast('체크를 풀었어요');
+        }
+      });
+    }
+    async function refreshAllSources() {
+      showToast('🔄 새로고침 중…');
+      const d = await dohyunFetch(true);
+      if (!pendingOps.length) lastLocalMutationAt = 0;
+      try { await pullCloudSync(); } catch (e) {}
+      renderAll();
+      showToast(d ? '🔄 새로고침 완료' : '도현 기록장에 연결하지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+    }
+    function dohyunSubmitWarnReason(m, skip) {
+      const slot = Math.max(1, Math.min(5, Math.floor(Number(m.slot) || 0)));
+      const mem = state.members.find(x => x && x.id === 'dohyun');
+      const name = mem ? mem.name : '도현';
+      const input = document.getElementById('warnReasonInput');
+      const isAdd = m.mode === 'add';
+      const raw = skip ? '' : String(input && input.value ? input.value : '');
+      const text = skip ? '' : applyWarnDatePrefix(raw, m.datePrefix);
+      const clean = sanitizeWarnReason(text);
+      const body = isAdd
+        ? { action: 'set_warning', slot: slot, reason: clean, pin: dohyunPinForPost() }
+        : { action: 'update_warning', slot: slot, reason: clean, pin: dohyunPinForPost() };
+      dohyunPost(body).then(j => {
+        if (!j || !j.ok) return;
+        closeWarnReasonModal();
+        renderWarn(); renderScreenTime();
+        const next = Number(j.warn_count) || ((dohyunSnap && dohyunSnap.warnings) ? dohyunSnap.warnings.length : 0);
+        if (isAdd) {
+          if (next >= 5) showToast('⚠️ ' + name + ' 경고 5칸! 이번 주 · 다음 주 동영상 시간이 0분이 됐어요');
+          else if (clean) showToast('⚠️ ' + name + ' 경고 ' + next + ' / 5 · ' + clean.slice(0, 24));
+          else showToast('⚠️ ' + name + ' 경고 ' + next + ' / 5');
+        } else {
+          showToast(clean ? '✏️ ' + name + ' 경고 ' + slot + '번째 칸 이유를 저장했어요' : '✏️ ' + name + ' 경고 ' + slot + '번째 칸 이유를 비웠어요');
+        }
+      });
+    }
+    function dohyunSubmitWarnRemove(m) {
+      const slot = Math.max(1, Math.min(5, Math.floor(Number(m.slot) || 0)));
+      const cur = warnCountOf('dohyun', currentSundayKey());
+      dohyunPost({ action: 'delete_warning', slot: slot, pin: dohyunPinForPost() }).then(j => {
+        if (!j || !j.ok) return;
+        closeWarnReasonModal();
+        renderWarn(); renderScreenTime();
+        const next = Number(j.warn_count) || 0;
+        if (cur >= 5 && next < 5) showToast('🔓 경고를 줄여서 이번 주·다음 주 0분 잠금을 풀었어요');
+        else showToast('⚠️ 도현 경고 ' + next + ' / 5');
+      });
+    }
 
     let state = loadState();
     // 💌 감사편지: 보내는 사람·받는 사람 선택값
@@ -7266,6 +7522,14 @@
       const m = state.members.find(x => x && x.id === kidId);
       if (!m) return 0;
       const count = Math.max(0, Math.min(STICKER_MAX, Math.floor(Number(next) || 0)));
+      if (kidId === 'dohyun') {
+        m.stars = count;
+        renderStickers();
+        dohyunPost({ action: 'set_stars', value: count, pin: dohyunPinForPost() }).then(j => {
+          if (j && j.ok) { renderStickers(); renderScreenTime(); renderWarn(); }
+        });
+        return count;
+      }
       m.stars = count;
       saveState({ t: 'stars', id: kidId, stars: count });
       renderStickers();
@@ -7279,6 +7543,12 @@
       if (!m) return;
       if (stickerCount(kidId) < STICKER_MAX) {
         showToast('칭찬 스티커 5개를 모으면 소원권을 받을 수 있어요');
+        return;
+      }
+      if (kidId === 'dohyun') {
+        dohyunPost({ action: 'redeem_stars_for_wish' }).then(j => {
+          if (j && j.ok) { renderStickers(); showToast('🎉 ' + m.name + ' 소원권 1장 받았어요!'); }
+        });
         return;
       }
       m.stars = 0;
@@ -7297,6 +7567,11 @@
       if (!ticket) return false;
       const text = String(rawText == null ? '' : rawText).replace(/\s+/g, ' ').trim().slice(0, 40);
       if ((ticket.text || '') === text) return false;
+      if (String(ticket.memberId) === wishMemberId('dohyun')) {
+        ticket.text = text;
+        dohyunPost({ action: 'update_wish', id: String(ticket.id), title: text }).then(j => { if (j && j.ok) renderStickers(); });
+        return true;
+      }
       ticket.text = text;
       saveState({ t: 'todo-upd', id: ticket.id, text: text, memberId: ticket.memberId });
       return true;
@@ -7307,6 +7582,15 @@
       const ticket = state.todos.find(x => x && x.id === id && String(x.memberId || '').indexOf(WISH_PREFIX) === 0);
       if (!ticket) return;
       const parts = wishParts(ticket);
+      if (String(ticket.memberId) === wishMemberId('dohyun')) {
+        ticket.done = !!done;
+        if (done) wishUsedOpen.dohyun = true;
+        renderStickers();
+        dohyunPost(done
+          ? { action: 'use_wish', id: String(ticket.id), title: parts.base || '' }
+          : { action: 'undo_wish', id: String(ticket.id) }).then(j => { if (j && j.ok) renderStickers(); });
+        return;
+      }
       // 사용할 때는 원래 소원 글 끝에 사용 날짜를 붙이고, 되돌릴 때는 그 표기를 떼어 원래 글로 복원합니다
       const text = done
         ? (parts.base ? parts.base + ' (' + wishStampToday() + ')' : '(' + wishStampToday() + ')')
@@ -7328,7 +7612,13 @@
       if (!stickerEditGuard()) return;
       const idx = state.todos.findIndex(x => x && x.id === id && String(x.memberId || '').indexOf(WISH_PREFIX) === 0);
       if (idx < 0) return;
+      const wasDohyun = String(state.todos[idx].memberId) === wishMemberId('dohyun');
       state.todos.splice(idx, 1);
+      if (wasDohyun) {
+        renderStickers();
+        dohyunPost({ action: 'delete_wish', id: String(id), pin: dohyunPinForPost() }).then(j => { if (j && j.ok) { renderStickers(); showToast('소원권을 지웠어요'); } });
+        return;
+      }
       saveState({ t: 'todo-del', id: id });
       renderStickers();
       showToast('소원권을 지웠어요');
@@ -7395,6 +7685,7 @@
        돌려주는 값: null(적립 없음) 또는 { name, count, total, reward } */
     function awardDailyAllClear(kidId) {
       if (STICKER_KIDS.indexOf(kidId) < 0) return null;
+      if (kidId === 'dohyun') return null;   // 도현 올클리어·진화·소원권은 새 백엔드 toggle_check 가 멱등 처리합니다
       if (!Array.isArray(state.todos)) state.todos = [];
       const items = evoKidTodos(kidId);
       if (!items.length) return null;
@@ -7556,6 +7847,7 @@
     }
 
     function evoAddDayRecord(kidId, dateKey) {
+      if (kidId === 'dohyun') return false;   // 도현 진화는 새 백엔드 evolution 이 기록합니다
       if (evoHasDayRecord(kidId, dateKey)) return false;
       const rec = { id: 'evo-' + kidId + '-' + dateKey, memberId: 'evo', text: kidId + '|' + dateKey, done: true };
       state.todos.push(rec);
@@ -7564,6 +7856,7 @@
     }
 
     function evoRemoveDayRecord(kidId, dateKey) {
+      if (kidId === 'dohyun') return false;
       const before = state.todos.length;
       state.todos = state.todos.filter(function (t) {
         const p = evoRecordParts(t);
@@ -7578,6 +7871,7 @@
        하나라도 체크가 풀리면 오늘 진화 기록을 거둡니다(지난 날짜 기록은 건드리지 않아요). */
     function syncEvoFor(kidId) {
       if (EVO_KIDS.indexOf(kidId) < 0) return null;
+      if (kidId === 'dohyun') return null;   // 새 백엔드가 toggle_check 에서 처리
       const dateKey = todayDateKey();
       const items = evoKidTodos(kidId);
       const full = items.length > 0 && items.every(t => !!t.done);
@@ -7939,6 +8233,7 @@
       const err = document.getElementById('todoPinError');
       const value = String(input && input.value ? input.value : '').replace(/[^0-9]/g, '');
       if (value === TODO_EDIT_PIN) {
+        dohyunPin = value;   // 도현 전용 백엔드 보호 동작 POST 에 함께 보냅니다(메모리에만 보관)
         closeTodoPinModal();
         if (pinTarget === 'notice') {
           noticeUnlocked = true;
@@ -8013,8 +8308,9 @@
         checkDailyTodoReset();
         checkAppaExercisePenalty();
         lastRemoteSignature = syncSignature();
+        await dohyunFetch(true);
         renderAll();
-        showToast('시트와 다시 맞췄어요 ✓');
+        showToast('가족 기록장과 도현 기록장을 다시 불러왔어요 ✓');
       } catch (e) {
         showToast('시트에 연결하지 못했어요 · 잠시 뒤 다시 눌러 주세요');
       } finally {
@@ -8246,6 +8542,13 @@
               <div class="todo-member-count">${doneCount}/${items.length}개 완료</div>
               ${hwBadge}
             </div>
+            ${m.id === 'dohyun' ? `<div class="todo-member-tools" style="margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+              <span class="dohyun-sync" data-dohyun-sync title="도현 기록장 동기화" style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;color:#7a6a5e;white-space:nowrap;"><i class="dohyun-sync-dot" style="width:8px;height:8px;border-radius:50%;background:#c9b8a6;display:inline-block;"></i><span class="dohyun-sync-text">연결 중…</span></span>
+              <span style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap;">
+                <button class="dohyun-refresh-btn" type="button" title="도현 기록장과 가족 기록장 새로고침" style="border:1.5px solid #f0d7a8;background:#fff8ec;border-radius:999px;padding:3px 8px;font-size:11.5px;font-weight:800;cursor:pointer;">🔄 새로고침</button>
+                <a class="dohyun-link" href="./dohyun.html" title="도현 전용 기록장 열기" style="font-size:11.5px;font-weight:800;color:#e07b26;text-decoration:none;">도현 전용 화면 ↗</a>
+              </span>
+            </div>` : ''}
           </div>
           <div class="todo-list"></div>
           <button class="todo-add-row" type="button">+ ${escapeHtml(m.name)} 할 일 추가</button>
@@ -8282,14 +8585,18 @@
           list.appendChild(row);
         });
         card.querySelector('.todo-add-row').addEventListener('click', () => openTodoModal({ memberId: m.id }));
+        const dRefresh = card.querySelector('.dohyun-refresh-btn');
+        if (dRefresh) dRefresh.addEventListener('click', refreshAllSources);
         wrap.appendChild(card);
       });
       syncTodoLockUi();
+      paintDohyunSync();
     }
 
     function toggleTodo(id) {
       const t = state.todos.find(x => x.id === id);
       if (!t) return;
+      if (String(t.memberId) === 'dohyun') { dohyunToggleTodo(t); return; }
       t.done = !t.done;
       // 오늘 할 일을 다 모았으면 그날 진화 기록을 만들고 하나라도 풀리면 거뒀다가 같이 올립니다
       const evoChange = syncEvoFor(t.memberId);
@@ -8314,6 +8621,16 @@
       if (!todoEditGuard()) return;
       const idx = state.todos.findIndex(x => x.id === id);
       if (idx < 0) return;
+      if (String(state.todos[idx].memberId) === 'dohyun') {
+        const gone = state.todos[idx];
+        state.todos.splice(idx, 1);
+        renderTodos();
+        dohyunPost({ action: 'delete_item', id: String(id), pin: dohyunPinForPost() }).then(j => {
+          if (j && j.ok) { showToast(`'${gone.text}' 할 일을 지웠어요`); renderAll(); }
+          else renderAll();
+        });
+        return;
+      }
       const removed = state.todos.splice(idx, 1)[0];
       // 마지막 할 일을 지워 그 아이의 오늘 할 일 목록이 달라졌을 수 있어요
       syncEvoFor(removed.memberId);
@@ -8371,6 +8688,44 @@
         const t = state.todos.find(x => x.id === todoDraft.todoId);
         if (t) {
           const prevMemberId = t.memberId;
+          const toDohyun = todoDraft.memberId === 'dohyun';
+          if (prevMemberId === 'dohyun' && toDohyun) {
+            // 도현 항목 이름 바꾸기 → 새 전용 백엔드 update_item
+            t.text = text;
+            document.getElementById('todoModal').classList.remove('open');
+            dohyunPost({ action: 'update_item', id: String(t.id), title: text, pin: dohyunPinForPost() }).then(j => {
+              renderTodos();
+              if (j && j.ok) showToast('할 일을 수정했어요');
+            });
+            return;
+          }
+          if (prevMemberId === 'dohyun' && !toDohyun) {
+            // 도현 → 다른 가족: 새 백엔드에서 지우고 옛 시트에 추가
+            document.getElementById('todoModal').classList.remove('open');
+            dohyunPost({ action: 'delete_item', id: String(t.id), pin: dohyunPinForPost() }).then(j => {
+              if (j && j.ok) {
+                const created = { id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, memberId: todoDraft.memberId, text, done: false };
+                state.todos.push(created);
+                syncEvoFor(created.memberId);
+                saveState({ t: 'todo-add', todo: created });
+                renderTodos();
+                showToast('할 일을 수정했어요');
+              }
+            });
+            return;
+          }
+          if (prevMemberId !== 'dohyun' && toDohyun) {
+            // 다른 가족 → 도현: 옛 시트에서 지우고 새 백엔드에 추가
+            t.text = text;
+            state.todos = state.todos.filter(x => x.id !== t.id);
+            saveState({ t: 'todo-del', id: t.id });
+            document.getElementById('todoModal').classList.remove('open');
+            dohyunPost({ action: 'add_item', title: text, scope: 'custom', pin: dohyunPinForPost() }).then(j => {
+              renderTodos();
+              if (j && j.ok) showToast('할 일을 수정했어요');
+            });
+            return;
+          }
           t.text = text;
           t.memberId = todoDraft.memberId;
           // 내용이나 담당이 바뀌면 두 아이 모두 오늘 할 일 구성이 달라집니다
@@ -8378,6 +8733,14 @@
           syncEvoFor(t.memberId);
           saveState({ t: 'todo-upd', id: t.id, text: t.text, memberId: t.memberId });
         }
+      } else if (todoDraft.memberId === 'dohyun') {
+        // 도현에게 새 할 일 → 새 전용 백엔드 add_item (계속 보이는 custom)
+        document.getElementById('todoModal').classList.remove('open');
+        dohyunPost({ action: 'add_item', title: text, scope: 'custom', pin: dohyunPinForPost() }).then(j => {
+          renderTodos();
+          if (j && j.ok) showToast('할 일을 추가했어요');
+        });
+        return;
       } else {
         const created = {
           id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -8508,6 +8871,7 @@
         range.addEventListener('change', () => {
           if (!warnCanEditScreen(id)) return;
           const next = clampScreenTime(range.value, max);
+          if (id === 'dohyun') { dohyunSetScreen(next); return; }
           state.screenTime[id] = next;
           paint(next);
           saveState({ t: 'screen', id: id, value: next });
@@ -8518,6 +8882,7 @@
             const delta = btn.classList.contains('plus') ? 10 : -10;
             const next = clampScreenTime(Number(range.value) + delta, max);
             range.value = next;
+            if (id === 'dohyun') { dohyunSetScreen(next); return; }
             state.screenTime[id] = next;
             paint(next);
             saveState({ t: 'screen-add', id: id, delta: delta });
@@ -8535,6 +8900,7 @@
 
     document.getElementById('screenLockBtn').addEventListener('click', () => {
       screenEditUnlocked = !screenEditUnlocked;
+      if (screenEditUnlocked) dohyunPin = dohyunPin || DOHYUN_PIN_CODE;
       renderScreenTime();
       showToast(screenEditUnlocked ? '🔓 이제 버튼으로 조절할 수 있어요' : '🔒 사용시간을 잠갔어요');
     });
@@ -8964,6 +9330,7 @@
       const mem = state.members.find(x => x && x.id === kid);
       const name = mem ? mem.name : (kid === 'ihyun' ? '이현' : '도현');
       const input = document.getElementById('warnReasonInput');
+      if (kid === 'dohyun') { dohyunSubmitWarnReason(m, skip); return; }
       if (m.mode === 'add') {
         const raw = skip ? '' : String(input && input.value ? input.value : '');
         const text = skip ? '' : applyWarnDatePrefix(raw, m.datePrefix);
@@ -8998,6 +9365,7 @@
       const mem = state.members.find(x => x && x.id === kid);
       const name = mem ? mem.name : (kid === 'ihyun' ? '이현' : '도현');
       const cur = warnCountOf(kid, week);
+      if (kid === 'dohyun') { dohyunSubmitWarnRemove(m); return; }
       if (slot < 1 || slot > cur) { closeWarnReasonModal(); return; }
       const next = removeWarnSlot(kid, slot);
       closeWarnReasonModal();
@@ -9010,7 +9378,7 @@
       if (state.syncUrl && !cloudReady) return false;
       const week = currentSundayKey();
       let changed = false;
-      SCREEN_TIME_IDS.forEach(kidId => {
+      ['ihyun'].forEach(kidId => {   // 도현 잠금은 새 백엔드 스냅샷(bans)을 그대로 따릅니다
         if (!warnBanSource(kidId, week)) return;
         if (lockScreenForBan(kidId)) changed = true;
       });
@@ -9024,6 +9392,7 @@
       (Array.isArray(state.todos) ? state.todos : []).forEach(t => {
         if (!t || String(t.memberId) !== SYS_MEMBER_ID) return;
         const id = String(t.id == null ? '' : t.id);
+        if (isDohyunTodoId(id)) return;   // 도현 경고 행은 새 백엔드 스냅샷에서 파생합니다
         // 경고 이유 행: 지난주 것이거나, 지금 칸 수(count) 밖으로 밀려난 칸이면 정리합니다
         const rm = id.match(WARN_REASON_ID_RE);
         if (rm) {
@@ -9177,6 +9546,7 @@
         return 0;
       }
       const next = clampScreenTime((Number(state.screenTime[id]) || 0) + Number(delta || 0), limit);
+      if (id === 'dohyun') { dohyunSetScreen(next); return next; }
       state.screenTime[id] = next;
       saveState({ t: 'screen-add', id: id, delta: Number(delta) || 0 });
       return next;
@@ -9362,9 +9732,9 @@
         saveState({ t: 'todo-upd', id: SCREEN_WEEK_MARKER_ID, text: marker.text, memberId: SYS_MEMBER_ID, todo: { id: SCREEN_WEEK_MARKER_ID, memberId: SYS_MEMBER_ID, text: marker.text, done: false } });
         return false;
       }
-      // 새 일요일이 지났어요 → 이번 주 사용시간을 0으로
+      // 새 일요일이 지났어요 → 이번 주 사용시간을 0으로 (도현은 새 전용 백엔드가 자체 주간 리셋)
       marker.text = screenWeekText(week);
-      state.screenTime = { dohyun: 0, ihyun: 0 };
+      state.screenTime.ihyun = 0;
       saveState({ t: 'screen-reset', week: week, markerText: marker.text });
       renderScreenTime();
       showToast('🔄 일요일이라 이번 주 전자기기 시간이 0분으로 초기화됐어요');
@@ -9388,6 +9758,7 @@
       const id = String(t.id == null ? '' : t.id);
       if (id === DAILY_RESET_MARKER_ID) return false;
       const memberId = String(t.memberId == null ? '' : t.memberId);
+      if (memberId === 'dohyun' || isDohyunTodoId(t.id)) return false;   // 도현은 날짜별 checks 라 자정 리셋이 필요 없습니다
       if (memberId === 'sys' || memberId === 'notice' || memberId === 'evo' || memberId === 'shopping' || memberId === 'library' || memberId === 'dday') return false;
       if (memberId.indexOf('wish_') === 0) return false;
       const key = String(t.text == null ? '' : t.text).replace(/\s+/g, '');
@@ -9473,10 +9844,11 @@
       const exRow = state.todos.filter(t => t && String(t.id) === exId)[0] || null;
       const done = !!(exRow && exRow.done);
       if (!done) {
-        ['dohyun', 'ihyun'].forEach(kidId => {
-          const m = (state.members || []).filter(x => x && x.id === kidId)[0];
-          if (m) m.stars = Math.min(5, Math.max(0, Math.floor(Number(m.stars) || 0)) + 1);
-        });
+        const mi = (state.members || []).filter(x => x && x.id === 'ihyun')[0];
+        if (mi) mi.stars = Math.min(5, Math.max(0, Math.floor(Number(mi.stars) || 0)) + 1);
+        // 도현 스티커는 새 전용 백엔드로 +1 (같은 날 1회: 마커가 처리 후 갱신되고 다음 실행은 checkedDay >= yestKey 로 빠집니다)
+        const ds = Math.max(0, Math.min(5, Math.floor(Number(dohyunSnap && dohyunSnap.config && dohyunSnap.config.stars) || 0)));
+        if (ds < 5) dohyunPost({ action: 'set_stars', value: Math.min(5, ds + 1), pin: DOHYUN_PIN_CODE });
       }
       state.todos = state.todos.filter(t => !(t && String(t.id) === exId));
       const marker = state.todos.filter(t => t && String(t.id) === APPA_EX_CHECK_MARKER_ID)[0];
@@ -10189,16 +10561,17 @@
       if (Array.isArray(data.todos)) {
         // 시트에 남아 있는 지난 날짜 숙제·'오늘 할일 공부하기'는 빼고 오늘 숙제로 맞춥니다
         const hwMerge = syncHomeworkTodos(data.todos);
-        state.todos = hwMerge.todos;
-        // 화면에서 되살린 할 일·정리한 할 일은 시트에도 실제로 올립니다
+        // 화면에서 되살린 할 일·정리한 할 일은 시트에도 실제로 올립니다 (비교는 옛 시트 목록 그대로)
         if (queueHomeworkSyncOps(data.todos, hwMerge.todos) || hwMerge.changed) {
           setTimeout(() => { pushCloudSync(); }, 1200);
         }
+        state.todos = stripDohyunForOld(hwMerge.todos);
       }
       if (data.screenTime && typeof data.screenTime === 'object') state.screenTime = normalizeScreenTime(data.screenTime);
       if (Array.isArray(data.calendarEvents)) state.calendarEvents = filterCalendarEvents(data.calendarEvents);
       state.events = eventsFromServer(data).events;
       cloudReady = true;
+      overlayDohyunState();   // 도현은 새 전용 백엔드 스냅샷으로 다시 얹습니다
       return true;
     }
 
@@ -10383,6 +10756,10 @@
         ? normalizeMemberSubs(base.members)
         : cloneJson(state.members);
       base.logs = Array.isArray(base.logs) ? base.logs : [];
+      // 옛 시트에 지금 남아 있는 도현 값(별점·전자기기)을 기억해 두어, 새 백엔드 값으로 옛 시트를 덮지 않습니다
+      const od = base.members.find(m => m && m.id === 'dohyun');
+      if (od && isFinite(Number(od.stars))) oldDohyunSentinel.stars = Math.max(0, Math.min(5, Math.floor(Number(od.stars))));
+      if (base.screenTime && typeof base.screenTime === 'object' && isFinite(Number(base.screenTime.dohyun))) oldDohyunSentinel.screen = Math.max(0, Math.floor(Number(base.screenTime.dohyun)));
       // `가족일정` 탭이 생기기 전 백엔드면 이 기기 일정을 이어 쓰고, 지금은 서버 목록이 기준입니다
       base.events = eventsFromServer(base).events;
       // 캘린더는 서버(Code.gs)가 매번 만들어 주므로, 응답에 없을 때만 이 기기 값을 씁니다
@@ -10391,7 +10768,7 @@
         : filterCalendarEvents(state.calendarEvents);
       base.screenTime = normalizeScreenTime(base.screenTime);
       const hw = syncHomeworkTodos(Array.isArray(base.todos) ? base.todos : []);
-      base.todos = hw.todos;
+      base.todos = stripDohyunForOld(hw.todos);   // 도현 항목은 새 전용 백엔드가 맡습니다
       return base;
     }
 
@@ -10459,7 +10836,7 @@
             }
             break;
           case 'screen-reset':
-            next.screenTime = { dohyun: 0, ihyun: 0 };
+            next.screenTime.ihyun = 0;
             upsertTodo({ id: SCREEN_WEEK_MARKER_ID, memberId: SYS_MEMBER_ID, text: op.markerText || screenWeekText(op.week), done: false });
             break;
           case 'daily-todo-reset': {
@@ -10482,10 +10859,8 @@
             const exId = wdIdOf(opDay, APPA_EX_KEY);
             const exRow = next.todos.filter(x => x && String(x.id) === exId)[0] || null;
             if (!(exRow && exRow.done)) {
-              ['dohyun', 'ihyun'].forEach(kidId => {
-                const m = next.members.filter(x => x && x.id === kidId)[0];
-                if (m) m.stars = Math.max(0, Math.min(5, Math.floor(Number(m.stars) || 0) + 1));
-              });
+              const m = next.members.filter(x => x && x.id === 'ihyun')[0];
+              if (m) m.stars = Math.max(0, Math.min(5, Math.floor(Number(m.stars) || 0) + 1));
             }
             next.todos = next.todos.filter(x => !(x && String(x.id) === exId));
             upsertTodo({ id: APPA_EX_CHECK_MARKER_ID, memberId: SYS_MEMBER_ID, text: op.markerText || dailyResetText(opDay), done: false });
@@ -10533,9 +10908,17 @@
     }
 
     function buildSyncPayload(from) {
+      // 도현 항목은 새 전용 백엔드가 맡으므로 옛 시트에는 보내지 않습니다.
+      // 옛 시트의 도현 별점·전자기기 칸은 마지막으로 있던 값(센티널)을 그대로 다시 써서 건드리지 않습니다.
+      const oldMembers = (from.members || []).map(m => {
+        if (!m || m.id !== 'dohyun') return m;
+        return Object.assign({}, m, { stars: oldDohyunSentinel.stars == null ? (Number(m.stars) || 0) : oldDohyunSentinel.stars });
+      });
+      const oldScreen = Object.assign({}, from.screenTime || {});
+      oldScreen.dohyun = oldDohyunSentinel.screen == null ? (Number(oldScreen.dohyun) || 0) : oldDohyunSentinel.screen;
       return {
         tagline: from.tagline,
-        members: from.members,
+        members: oldMembers,
         // 편지 시각은 시트에서 날짜·시간 값으로 바뀌지 않도록 글자 그대로 보냅니다
         logs: (from.logs || []).map(l => ({
           id: l.id,
@@ -10543,8 +10926,8 @@
           text: l.text,
           time: LETTER_TIME_PREFIX + letterTimeText(l)
         })),
-        todos: from.todos,
-        screenTime: from.screenTime,
+        todos: stripDohyunForOld(from.todos),
+        screenTime: oldScreen,
         events: from.events
       };
     }
@@ -10624,6 +11007,7 @@
           state.screenTime = merged.screenTime;
           state.events = merged.events;
           state.calendarEvents = filterCalendarEvents(merged.calendarEvents);
+          overlayDohyunState();
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
           } catch (e) {}
@@ -11514,6 +11898,7 @@
     pendingOps = loadPendingOps();
     if (pendingOps.length) applyPendingOpsToState();
     pullCloudSync();
+    dohyunFetch(true).then(j => { if (j) dohyunAfterSync(); });
     if (pendingOps.length) setTimeout(() => { pushCloudSync(); }, 500);
     // ⏳ 동기화 주소가 없는 오프라인 모드에서도 일요일 기준점은 조용히 맞춰 둡니다
     checkScreenWeekReset();
@@ -11538,8 +11923,11 @@
       checkDailyTodoReset();
       checkAppaExercisePenalty();
       if (state.syncUrl) pullCloudSync();
+      dohyunPoll();
       checkAppBuild();
     });
+    // 도현 전용 백엔드 60초 주기 새로고침
+    setInterval(dohyunPoll, 60000);
 
     // 🚪 앱을 닫거나 다른 앱으로 옮길 때 아직 못 올린 변경을 마지막으로 밀어 올립니다.
     //    (통신이 끊겨 못 보내더라도 큐는 localStorage 에 남아 다음에 열 때 다시 올라갑니다)

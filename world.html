@@ -1862,7 +1862,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
   var STORAGE_KEY = 'family_world_mario_v1';
   /* 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신) */
-  var APP_BUILD_ID = '2026-12-22-v23';
+  var APP_BUILD_ID = '2026-12-25-v24-dohyun-v2';
   var THEME_KEY = 'family_world_mario_theme';
   var WEATHER_KEY = 'family_world_mario_weather';
   var MEAL_CACHE_KEY = 'family_world_mario_meal';
@@ -1977,7 +1977,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
       sun: ['센클 숙제', '수학', '국어', '주산', '일기', '샤워하기']
     }
   };
-  var HW_KIDS = ['dohyun', 'ihyun'];
+  var HW_KIDS = ['ihyun'];   /* 도현 숙제는 새 전용 백엔드(도현 기록장)가 관리 */
   var HW_DROP_IDS = ['t-d1', 't-i1', 't-d2', 't-i2'];
   var HW_DROP_TEXT = '오늘 할일 공부하기';
   var DOW_KANA = { sun: '일', mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토' };
@@ -2013,6 +2013,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!t || t.memberId !== memberId) return false;
     var id = String(t.id == null ? '' : t.id);
     if (id.indexOf('wd-') === 0) {
+      /* 새 도현 백엔드는 그날 해당하는 항목만 내려주므로(wd-dohyun-notice) 그대로 보여 줍니다 */
+      if (isDohyunTodoId(id)) return true;
       return WEEKDAY_DOWS.indexOf(hwTodayDow()) >= 0 && id.indexOf('wd-' + todayKey() + '-') === 0;
     }
     return true;
@@ -2139,8 +2141,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var WASH_LAST_TEXT = '씻고 양치하기';
   /* 🌅 매일 자정에 체크가 풀리는 고정 하루 할 일 (영양제·코세척) */
   var DAILY_FIXED_TODOS = [
-    { id: 'daily-dohyun-nutrient', memberId: 'dohyun', text: '영양제먹기' },
-    { id: 'daily-dohyun-nosesalt', memberId: 'dohyun', text: '코세척하기' },
+    /* 도현의 영양제·코세척은 새 전용 백엔드 items(daily)가 날짜별 checks 로 관리합니다 */
     { id: 'daily-ihyun-nutrient', memberId: 'ihyun', text: '영양제먹기' },
     { id: 'daily-ihyun-help', memberId: 'ihyun', text: '다른사람 도와주기' }
   ];
@@ -2185,6 +2186,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
       if (!t || typeof t !== 'object') { changed = true; return; }
       // 집안 공지('notice')와 시스템 마커('sys')는 할 일 계산에서 늘 그대로 보존합니다
       if (t.memberId === 'notice' || t.memberId === 'sys') { kept.push(t); return; }
+      /* 도현 항목은 새 전용 백엔드 스냅샷에서 파생한 것이라 옛 규칙으로 건드리지 않습니다 */
+      if (isDohyunTodo(t)) { kept.push(t); return; }
       var id = String(t.id == null ? '' : t.id);
       var text = String(t.text == null ? '' : t.text).trim();
       if (HW_DROP_IDS.indexOf(id) >= 0 || text === HW_DROP_TEXT) { changed = true; return; }
@@ -2245,6 +2248,279 @@ html[data-skin="meonjak"] .craft-only{display:none}
   var view = 'dashboard';
   var calCursor = null;
   var calSelected = null;
+
+  /* ================================================================
+     🍄 도현 전용 기록장(새 서도현 백엔드) 연동 어댑터
+     · 도현 데이터는 새 Apps Script /exec(전용 시트)만 읽고 씁니다.
+     · GET 스냅샷을 화면이 쓰는 기존 모양(state.todos 등)으로 파생해 얹고,
+       모든 변경은 action 단위 POST(pin 서버 검증)만 보냅니다.
+     · 옛 가족 시트(pendingOps)에는 도현 항목을 절대 싣지 않습니다.
+     ================================================================ */
+  var DOHYUN_API_URL = 'https://script.google.com/macros/s/AKfycbw-5XXpVoGAplFG1_eXB94Idb-hRzPDn31BL1KstmBnhzLqiikNO7R_TaPaq4ZsBgipEg/exec';
+  var DOHYUN_PIN_CODE = '2580';
+  var DOHYUN_DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  var dohyunSnap = null;
+  var dohyunSyncKind = 'loading';   /* loading | saving | ok | error */
+  var dohyunItemIdSet = {};
+  var dohyunPin = '';               /* 🔒 수정(2580)을 풀었을 때 메모리에만 보관 */
+  var oldDohyunSentinel = { stars: null, screen: null };  /* 옛 시트에 마지막으로 있던 도현 값(덮어쓰지 않기용) */
+
+  function isDohyunTodoId(id) {
+    var s2 = String(id == null ? '' : id);
+    if (!s2) return false;
+    if (dohyunItemIdSet[s2]) return true;
+    if (s2 === 't-d3' || s2 === 'daily-dohyun-nutrient' || s2 === 'daily-dohyun-nosesalt') return true;
+    if (s2 === 'wd-dohyun-notice' || /^wd-\d{4}-\d{2}-\d{2}-dohyun-notice$/.test(s2)) return true;
+    if (/^hw-\d{4}-\d{2}-\d{2}-dohyun-\d+$/.test(s2)) return true;
+    if (/^hw-(mon|tue|wed|thu|fri|sat|sun)-\d+$/.test(s2)) return true;
+    if (/^wish-dohyun-/.test(s2)) return true;
+    if (/^evo-dohyun-\d{4}-\d{2}-\d{2}$/.test(s2) || /^evosum-dohyun-/.test(s2) || s2 === 'evototal-dohyun') return true;
+    if (s2 === 'oclear-total-dohyun' || /^oclear-dohyun-\d{4}-\d{2}-\d{2}$/.test(s2)) return true;
+    if (/^sys-warn-dohyun-\d{4}-\d{2}-\d{2}$/.test(s2)) return true;
+    if (/^sys-warn-ban-dohyun-\d{4}-\d{2}-\d{2}$/.test(s2)) return true;
+    if (/^sys-warn-r-dohyun-\d{4}-\d{2}-\d{2}-\d+$/.test(s2)) return true;
+    if (s2.indexOf('sys-ttime-') === 0) return isDohyunTodoId(s2.slice('sys-ttime-'.length));
+    return false;
+  }
+  function isDohyunTodo(t) {
+    if (!t || typeof t !== 'object') return false;
+    var mid = String(t.memberId == null ? '' : t.memberId);
+    if (mid === 'dohyun' || mid === 'wish_dohyun') return true;
+    if (mid === 'evo' && /^dohyun\|/.test(String(t.text == null ? '' : t.text))) return true;
+    return isDohyunTodoId(t.id);
+  }
+  function stripDohyunForOld(todos) {
+    return (Array.isArray(todos) ? todos : []).filter(function (t) { return !isDohyunTodo(t); });
+  }
+  function dohyunDowOf(dateStr) {
+    var p = String(dateStr || '').split('-');
+    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    return DOHYUN_DAY_KEYS[d.getDay()] || 'sun';
+  }
+  function dohyunItemsForDate(snap, dateStr) {
+    var sn = snap || dohyunSnap || {};
+    var dow = dohyunDowOf(dateStr);
+    var isWd = WEEKDAY_DOWS.indexOf(dow) >= 0;
+    return (sn.items || []).filter(function (it) {
+      if (!it || it.active === false) return false;
+      if (it.scope === 'daily' || it.scope === 'custom') return true;
+      if (it.scope === 'weekday') return isWd;
+      if (it.scope === 'hw') return String(it.weekday || '') === dow;
+      return false;
+    }).sort(function (a, b) {
+      var d = (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
+      if (d) return d;
+      return String(a.id) < String(b.id) ? -1 : 1;
+    });
+  }
+  function dohyunWishText(w) {
+    if (!w || w.status !== 'used') return String((w && w.title) || '');
+    var base = String(w.title || w.used_memo || '').trim();
+    var m = String(w.used_at || '').match(/^\d{4}-(\d{1,2})-(\d{1,2})/);
+    var md = '';
+    if (m) md = Number(m[1]) + '/' + Number(m[2]);
+    else { var k = kstNow(); md = (k.getMonth() + 1) + '/' + k.getDate(); }
+    return (base || '소원권') + ' (' + md + ' 사용)';
+  }
+  function overlayDohyunState() {
+    var sn = dohyunSnap;
+    if (!sn || !sn.ok) return;
+    dohyunItemIdSet = {};
+    (sn.items || []).forEach(function (it) { dohyunItemIdSet[String(it.id)] = true; });
+    if (!Array.isArray(state.todos)) state.todos = [];
+    state.todos = state.todos.filter(function (t) { return !isDohyunTodo(t); });
+    var date = sn.serverDate || todayKey();
+    var checks = {};
+    (sn.checks || []).forEach(function (c) { if (c && c.date === date) checks[String(c.item_id)] = c; });
+    var rows = [];
+    dohyunItemsForDate(sn, date).forEach(function (it) {
+      rows.push({ id: String(it.id), memberId: 'dohyun', text: String(it.title || ''), done: !!checks[String(it.id)] });
+    });
+    (sn.checks || []).forEach(function (c) {
+      if (!c || c.date !== date || !c.done_time) return;
+      rows.push({ id: 'sys-ttime-' + c.item_id, memberId: 'sys', text: 'ttime|' + c.item_id + '|' + date + '|' + c.done_time, done: false });
+    });
+    (sn.wishes || []).forEach(function (w) {
+      rows.push({ id: String(w.id), memberId: 'wish_dohyun', text: dohyunWishText(w), done: w.status === 'used' });
+    });
+    ((sn.evolution && sn.evolution.dates) || []).forEach(function (dt) {
+      rows.push({ id: 'evo-dohyun-' + dt, memberId: 'evo', text: 'dohyun|' + dt, done: true });
+    });
+    var oc = sn.oclear || {};
+    rows.push({ id: 'oclear-total-dohyun', memberId: 'sys', text: 'oclear|count|dohyun|' + (Number(oc.total) || 0), done: true });
+    (oc.log || []).forEach(function (l) {
+      rows.push({ id: 'oclear-dohyun-' + l.date, memberId: 'sys', text: 'oclear|dohyun|' + l.date, done: true });
+    });
+    var week = sn.weekStart || currentSundayKey();
+    var warns = (sn.warnings || []).slice().sort(function (a, b) { return (Number(a.slot) || 0) - (Number(b.slot) || 0); });
+    rows.push({ id: 'sys-warn-dohyun-' + week, memberId: 'sys', text: 'warn|dohyun|' + warns.length + '|' + week, done: warns.length >= 5 });
+    warns.forEach(function (w, i) {
+      var slot = Number(w.slot) || (i + 1);
+      rows.push({ id: 'sys-warn-r-dohyun-' + week + '-' + slot, memberId: 'sys', text: 'warnr|dohyun|' + week + '|' + slot + '|' + String(w.reason || ''), done: false });
+    });
+    (sn.bans || []).forEach(function (b) {
+      rows.push({ id: 'sys-warn-ban-dohyun-' + b.week_start, memberId: 'sys', text: 'warnban|dohyun|' + b.week_start + '|' + String(b.source_week || ''), done: true });
+    });
+    rows.forEach(function (r) { state.todos.push(r); });
+    var dm = memberById('dohyun');
+    if (dm) dm.stars = clamp(Math.floor(Number(sn.config && sn.config.stars) || 0), 0, STICKER_MAX);
+    if (!state.screenTime || typeof state.screenTime !== 'object') state.screenTime = { dohyun: 0, ihyun: 0 };
+    var cfg = sn.config || {};
+    state.screenTime.dohyun = cfg.banned ? 0 : clamp(Math.floor(Number(cfg.screen_time_min) || 0), 0, SCREEN_LIMITS.dohyun || 420);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+  function paintDohyunSync() {
+    var map = { loading: ['연결 중…', '#c9b8a6'], saving: ['저장 중…', '#f0b44c'], ok: ['동기화됨', '#28a745'], error: ['오류', '#e5484d'] };
+    var pair = map[dohyunSyncKind] || map.loading;
+    $$('[data-dohyun-sync]').forEach(function (el) {
+      var t = el.querySelector('.dohyun-sync-text'); if (t) t.textContent = pair[0];
+      var d = el.querySelector('.dohyun-sync-dot'); if (d) d.style.background = pair[1];
+      el.setAttribute('title', '도현 기록장 동기화: ' + pair[0]);
+    });
+  }
+  function setDohyunSync(kind) { dohyunSyncKind = kind; paintDohyunSync(); }
+  function dohyunAfterSync() {
+    try {
+      if (isTextEntryFocused()) { pendingRender = true; return; }
+      renderAll();
+    } catch (e) { console.warn(e); }
+  }
+  function dohyunPoll() {
+    if (document.hidden) return;
+    dohyunFetch(true).then(function (j) { if (j) dohyunAfterSync(); });
+  }
+  function dohyunFetch(silent) {
+    if (!silent) setDohyunSync('loading');
+    return fetch(DOHYUN_API_URL + '?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (res) { if (!res || !res.ok) throw new Error('dohyun ' + (res && res.status)); return res.json(); })
+      .then(function (data) {
+        if (!data || !data.ok) throw new Error('dohyun bad');
+        dohyunSnap = data;
+        overlayDohyunState();
+        setDohyunSync('ok');
+        return data;
+      })
+      .catch(function () { setDohyunSync('error'); return null; });
+  }
+  function dohyunPost(body) {
+    setDohyunSync('saving');
+    return fetch(DOHYUN_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body),
+      cache: 'no-store'
+    }).then(function (res) { return res.json(); }).then(function (data) {
+      if (!data || data.ok === false) {
+        setDohyunSync('error');
+        if (data && data.error === 'pin') { dohyunPin = ''; toast('🔒 비밀번호가 맞지 않아요'); }
+        else if (data && data.message) toast('⚠️ ' + data.message);
+        return data || { ok: false };
+      }
+      dohyunSnap = data;
+      overlayDohyunState();
+      setDohyunSync('ok');
+      return data;
+    }).catch(function () {
+      setDohyunSync('error');
+      toast('도현 기록장 저장에 실패했어요 · 잠시 뒤 다시 시도해 주세요');
+      return { ok: false, error: 'network' };
+    });
+  }
+  function dohyunPinForPost() { return dohyunPin || DOHYUN_PIN_CODE; }
+  function dohyunSetScreen(next) {
+    var minutes = clamp(Math.round(Number(next) || 0), 0, SCREEN_LIMITS.dohyun || 420);
+    state.screenTime.dohyun = minutes;
+    renderScreens();
+    dohyunPost({ action: 'set_screen_time', minutes: minutes, pin: dohyunPinForPost() }).then(function (j) {
+      if (j && j.ok) { renderScreens(); renderStickers(); renderStickerSummary(); }
+    });
+  }
+  function dohyunToggleTodo(t) {
+    var want = !t.done;
+    var date = (dohyunSnap && dohyunSnap.serverDate) || todayKey();
+    t.done = want;
+    renderTodos();
+    dohyunPost({ action: 'toggle_check', date: date, item_id: String(t.id), done: want }).then(function (j) {
+      if (!j || !j.ok) { renderAll(); return; }
+      refreshTodoArea();
+      renderStickers();
+      renderStickerSummary();
+      renderScreens();
+      var oc = (dohyunSnap && dohyunSnap.oclear) || {};
+      if (want && j.allDone) {
+        if (j.wish_granted) toast('🎉 도현 올클리어 10칸 완성! 소원권 1장 받았어요 🎟️');
+        else toast('🌞 도현 오늘 할 일 올클리어! +1 (' + (Number(oc.current) || 0) + '/' + OLCLEAR_MAX + ')');
+        celebrateTodoCheck('dohyun');
+      } else if (want) {
+        toast('✅ ' + (t.text || '할 일') + ' 완료!');
+        celebrateTodoCheck('dohyun');
+      } else {
+        toast('체크를 풀었어요');
+      }
+    });
+  }
+  function dohyunResetToday() {
+    var date = (dohyunSnap && dohyunSnap.serverDate) || todayKey();
+    var items = dohyunItemsForDate(dohyunSnap, date);
+    var dm = {};
+    ((dohyunSnap && dohyunSnap.checks) || []).forEach(function (c) { if (c.date === date) dm[c.item_id] = true; });
+    var checked = items.filter(function (it) { return dm[it.id]; });
+    if (!checked.length) { toast('오늘 할 일이 이미 모두 비어 있어요'); return; }
+    var chain = Promise.resolve();
+    checked.forEach(function (it) {
+      chain = chain.then(function () { return dohyunPost({ action: 'toggle_check', date: date, item_id: String(it.id), done: false }); });
+    });
+    chain.then(function () { refreshTodoArea(); renderStickers(); renderStickerSummary(); renderScreens(); toast('🔄 도현 오늘 할 일을 새로 시작해요!'); });
+  }
+  function refreshAllSources() {
+    toast('🔄 새로고침 중…');
+    dohyunFetch(true).then(function (d) {
+      if (!pendingOps.length) lastMutationAt = 0;
+      pullNow(true);
+      renderAll();
+      toast(d ? '🔄 새로고침 완료' : '도현 기록장에 연결하지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+    });
+  }
+  function dohyunSubmitWarnReason(m, skip) {
+    var slot = Math.max(1, Math.min(5, Math.floor(Number(m.slot) || 0)));
+    var name = memberName('dohyun');
+    var input = $('#warnReasonInput');
+    var isAdd = m.mode === 'add';
+    var raw = skip ? '' : String(input && input.value ? input.value : '');
+    var text = skip ? '' : applyWarnDatePrefix(raw, m.datePrefix);
+    var clean = sanitizeWarnReason(text);
+    var body = isAdd
+      ? { action: 'set_warning', slot: slot, reason: clean, pin: dohyunPinForPost() }
+      : { action: 'update_warning', slot: slot, reason: clean, pin: dohyunPinForPost() };
+    dohyunPost(body).then(function (j) {
+      if (!j || !j.ok) return;
+      closeWarnReasonModal();
+      renderScreens();
+      renderStickers();
+      var next = Number(j.warn_count) || ((dohyunSnap && dohyunSnap.warnings) ? dohyunSnap.warnings.length : 0);
+      if (isAdd) {
+        if (next >= 5) toast('⚠️ ' + name + ' 경고 5칸! 이번 주 · 다음 주 동영상 시간이 0분이 됐어요');
+        else if (clean) toast('⚠️ ' + name + ' 경고 ' + next + ' / 5 · ' + clean.slice(0, 24));
+        else toast('⚠️ ' + name + ' 경고 ' + next + ' / 5');
+      } else {
+        toast(clean ? '✏️ ' + name + ' 경고 ' + slot + '번째 칸 이유를 저장했어요' : '✏️ ' + name + ' 경고 ' + slot + '번째 칸 이유를 비웠어요');
+      }
+    });
+  }
+  function dohyunSubmitWarnRemove(m) {
+    var slot = Math.max(1, Math.min(5, Math.floor(Number(m.slot) || 0)));
+    var cur = warnCountOf('dohyun', currentSundayKey());
+    dohyunPost({ action: 'delete_warning', slot: slot, pin: dohyunPinForPost() }).then(function (j) {
+      if (!j || !j.ok) return;
+      closeWarnReasonModal();
+      renderScreens();
+      renderStickers();
+      var next = Number(j.warn_count) || 0;
+      if (cur >= 5 && next < 5) toast('🔓 경고를 줄여서 이번 주·다음 주 0분 잠금을 풀었어요');
+      else toast('⚠️ 도현 경고 ' + next + ' / 5');
+    });
+  }
+
   var stickerUnlocked = false;
   /* 함수 안에서도 한 번 더 막아 둡니다(직접 호출·키보드 조작 대비) */
   function stickerGuard() {
@@ -2424,9 +2700,19 @@ html[data-skin="meonjak"] .craft-only{display:none}
 
   function payload(from) {
     var src = from || state;
+    /* 도현 항목은 새 전용 백엔드가 맡으므로 옛 시트에는 보내지 않습니다.
+       옛 시트의 도현 별점·전자기기 칸은 마지막으로 있던 값(센티널)을 그대로 다시 써서 건드리지 않습니다. */
+    var oldMembers = (src.members || []).map(function (m) {
+      if (!m || m.id !== 'dohyun') return m;
+      var copy = Object.assign({}, m);
+      copy.stars = oldDohyunSentinel.stars == null ? (Number(m.stars) || 0) : oldDohyunSentinel.stars;
+      return copy;
+    });
+    var oldScreen = Object.assign({}, src.screenTime || {});
+    oldScreen.dohyun = oldDohyunSentinel.screen == null ? (Number(oldScreen.dohyun) || 0) : oldDohyunSentinel.screen;
     return {
       tagline: src.tagline,
-      members: src.members,
+      members: oldMembers,
       logs: (src.logs || []).map(function (l) {
         return {
           id: l.id,
@@ -2435,8 +2721,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
           time: l.time && String(l.time).charAt(0) === LETTER_TIME_PREFIX ? l.time : LETTER_TIME_PREFIX + letterTimeText(l)
         };
       }),
-      todos: src.todos,
-      screenTime: src.screenTime,
+      todos: stripDohyunForOld(src.todos),
+      screenTime: oldScreen,
       events: src.events
     };
   }
@@ -2625,6 +2911,14 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!base.tagline) base.tagline = state.tagline;
     base.members = (Array.isArray(base.members) && base.members.length) ? base.members : JSON.parse(JSON.stringify(state.members || []));
     base.logs = Array.isArray(base.logs) ? base.logs : [];
+    /* 옛 시트에 지금 남아 있는 도현 값(별점·전자기기)을 기억해 두어, 새 백엔드 값으로 옛 시트를 덮지 않습니다 */
+    for (var sm = 0; sm < (base.members || []).length; sm++) {
+      var om = base.members[sm];
+      if (om && om.id === 'dohyun' && isFinite(Number(om.stars))) oldDohyunSentinel.stars = clamp(Math.floor(Number(om.stars)), 0, STICKER_MAX);
+    }
+    if (data && data.screenTime && typeof data.screenTime === 'object' && isFinite(Number(data.screenTime.dohyun))) {
+      oldDohyunSentinel.screen = Math.max(0, Math.floor(Number(data.screenTime.dohyun)));
+    }
     /* 서버가 일정을 안 돌려주면 이 기기의 일정을 이어 쓰고, 지금은 서버 목록이 기준입니다 */
     base.events = eventsFromServer(base).events;
     base.calendarEvents = filterCalendarEvents(base.calendarEvents);
@@ -2632,7 +2926,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var st = (data && data.screenTime && typeof data.screenTime === 'object') ? data.screenTime : (state.screenTime || {});
     base.screenTime.dohyun = clampMinutes(st.dohyun, SCREEN_LIMITS.dohyun);
     base.screenTime.ihyun = clampMinutes(st.ihyun, SCREEN_LIMITS.ihyun);
-    base.todos = syncHomeworkTodos(Array.isArray(base.todos) ? base.todos : []).todos;
+    base.todos = stripDohyunForOld(syncHomeworkTodos(Array.isArray(base.todos) ? base.todos : []).todos);   /* 도현 항목은 새 전용 백엔드가 맡습니다 */
     return base;
   }
 
@@ -2698,7 +2992,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
           if (SCREEN_LIMITS[op.id]) next.screenTime[op.id] = clampMinutes(Number(next.screenTime[op.id] || 0) + Number(op.delta || 0), SCREEN_LIMITS[op.id]);
           break;
         case 'screen-reset':
-          next.screenTime = { dohyun: 0, ihyun: 0 };
+          next.screenTime.ihyun = 0;
           upsertTodo({ id: SCREEN_WEEK_MARKER_ID, memberId: SYS_MEMBER_ID, text: op.markerText || screenWeekText(op.week), done: false });
           break;
         case 'daily-todo-reset': {
@@ -2732,7 +3026,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
           if (!(exRow && exRow.done)) {
             for (var ki = 0; ki < next.members.length; ki++) {
               var km = next.members[ki];
-              if (km && (km.id === 'dohyun' || km.id === 'ihyun')) {
+              if (km && km.id === 'ihyun') {
                 km.stars = clamp(Math.floor(Number(km.stars) || 0) + 1, 0, STICKER_MAX);
               }
             }
@@ -2857,6 +3151,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
             // 5) 이 사이 새 입력이 없을 때만 화면도 병합본으로 맞춥니다
             if (!pendingOps.length) {
               state = normalizeState(merged);
+              overlayDohyunState();
               saveLocal();
               lastSignature = signature();
               if (!isTextEntryFocused()) renderAll();
@@ -2931,6 +3226,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
         if (stuck && pendingOps.length) {
           state = normalizeState(mergeOpsIntoState(state, pendingOps));
         }
+        overlayDohyunState();   /* 도현은 새 전용 백엔드 스냅샷으로 다시 얹습니다 */
         saveLocal();
         updateSyncDotState();
         // ⏳ 새 일요일이 지났으면 이번 주 사용시간을 0으로 (기준점만 없으면 조용히 시드)
@@ -3034,6 +3330,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
         var serverTodosBefore = Array.isArray(pulled.todos) ? pulled.todos : [];
         state = normalizeState(pulled);
         if (queueHomeworkSyncOps(serverTodosBefore, state.todos)) schedulePush();
+        overlayDohyunState();
         saveLocal();
         syncReady = true;
         cloudReady = true;
@@ -3041,7 +3338,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
         lastSignature = signature();
         updateSyncDotState();
         renderAll();
-        toast('시트와 다시 맞췄어요 ✓');
+        dohyunFetch(true).then(function (j) { if (j) dohyunAfterSync(); });
+        toast('가족 기록장과 도현 기록장을 다시 불러왔어요 ✓');
       })
       .catch(function () {
         lastSyncOk = false;
@@ -4414,6 +4712,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     return stages[clamp(cnt, 0, 5)];
   }
   function evoAdd(kidId, date) {
+    if (kidId === 'dohyun') return false;   /* 도현 진화는 새 백엔드 evolution 이 기록합니다 */
     if (evoHas(kidId, date)) return false;
     var rec = { id: 'evo-' + kidId + '-' + date, memberId: 'evo', text: kidId + '|' + date, done: true };
     state.todos.push(rec);
@@ -4421,6 +4720,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     return true;
   }
   function evoRemove(kidId, date) {
+    if (kidId === 'dohyun') return false;
     var before = state.todos.length;
     state.todos = state.todos.filter(function (t) {
       if (!t || t.memberId !== 'evo') return true;
@@ -4626,6 +4926,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   /* 오늘 할 일을 다 모으면 오늘 진화 해금 / 하나라도 풀면 오늘 진화만 되돌림 */
   function syncEvoFor(kidId) {
     if (EVO_KIDS.indexOf(kidId) < 0) return null;
+    if (kidId === 'dohyun') return null;   /* 새 백엔드가 toggle_check 에서 처리 */
     if (!evoIsWeekday()) return null;
     var date = todayKey();
     var info = coinInfo(kidId);
@@ -4647,6 +4948,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var changed = false;
     var date = todayKey();
     EVO_KIDS.forEach(function (kidId) {
+      if (kidId === 'dohyun') return;
       var info = coinInfo(kidId);
       if (info.fresh) {
         if (info.full && !evoHas(kidId, date)) { evoAdd(kidId, date); changed = true; }
@@ -5137,6 +5439,13 @@ html[data-skin="meonjak"] .craft-only{display:none}
             ? '<span class="todo-coin" aria-label="오늘 ' + esc(cfg.unitShort) + ' ' + coin.done + ' / ' + coin.total + '">' +
                 unitIcon(coin.done > 0) + coin.done + '/' + coin.total + '</span>'
             : '<span class="todo-count">' + done.length + '/' + items.length + '</span>') +
+          (memberId === 'dohyun'
+            ? '<span class="dohyun-tools" style="margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end">' +
+                '<span class="dohyun-sync" data-dohyun-sync title="도현 기록장 동기화" style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;white-space:nowrap"><i class="dohyun-sync-dot" style="width:7px;height:7px;border-radius:50%;background:#c9b8a6;display:inline-block"></i><span class="dohyun-sync-text">연결 중…</span></span>' +
+                '<button type="button" class="chip-btn" data-act="dohyun-refresh" title="도현 기록장과 가족 기록장 새로고침" style="font-size:10.5px;padding:2px 7px">🔄 새로고침</button>' +
+                '<a class="dohyun-link" href="./dohyun.html" title="도현 전용 기록장 열기" style="font-size:10.5px;font-weight:800;text-decoration:none">도현 전용 화면 ↗</a>' +
+              '</span>'
+            : '') +
         '</div>' +
         (needReset ? '<button type="button" class="evo-reset" data-act="evo-reset" data-kid="' + memberId + '">🔄 오늘 할 일 새로 시작</button>' : '') +
         '<div class="todo-list">' +
@@ -5163,6 +5472,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
           : '');
     });
     syncTodoLockBtns();
+    paintDohyunSync();
   }
 
   function renderPills() {
@@ -5238,6 +5548,15 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!stickerGuard()) return 0;
     var m = memberById(kidId);
     if (!m) return 0;
+    if (kidId === 'dohyun') {
+      var v = clamp(Math.floor(Number(next) || 0), 0, STICKER_MAX);
+      m.stars = v;
+      renderStickers();
+      dohyunPost({ action: 'set_stars', value: v, pin: dohyunPinForPost() }).then(function (j) {
+        if (j && j.ok) { renderStickers(); renderDexes(); renderStickerSummary(); renderScreens(); }
+      });
+      return v;
+    }
     m.stars = clamp(Math.floor(Number(next) || 0), 0, STICKER_MAX);
     commit({ t: 'stars', id: kidId, stars: m.stars });
     renderStickers();
@@ -5250,6 +5569,12 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var m = memberById(kidId);
     if (!m) return;
     if (stickerCount(kidId) < STICKER_MAX) { toast('칭찬 스티커 5개를 모으면 소원권을 받을 수 있어요'); return; }
+    if (kidId === 'dohyun') {
+      dohyunPost({ action: 'redeem_stars_for_wish' }).then(function (j) {
+        if (j && j.ok) { renderStickers(); renderDexes(); renderStickerSummary(); toast('🎉 도현 소원권 1장 받았어요!'); }
+      });
+      return;
+    }
     m.stars = 0;
     var newTicket = {
       id: 'wish-' + kidId + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
@@ -5272,6 +5597,12 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!ticket) return false;
     var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 40);
     if ((ticket.text || '') === text) return false;
+    if (String(ticket.memberId) === 'wish_dohyun') {
+      ticket.text = text;
+      saveLocal();
+      dohyunPost({ action: 'update_wish', id: String(ticket.id), title: text }).then(function (j) { if (j && j.ok) renderStickers(); });
+      return true;
+    }
     ticket.text = text;
     commit({ t: 'todo-upd', id: ticket.id, text: text, memberId: ticket.memberId });
     return true;
@@ -5281,6 +5612,17 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var ticket = (state.todos || []).filter(function (t) { return t && t.id === id && String(t.memberId || '').indexOf('wish_') === 0; })[0];
     if (!ticket) return;
     var parts = wishParts(ticket);
+    if (String(ticket.memberId) === 'wish_dohyun') {
+      ticket.done = !!done;
+      if (done) wishUsedOpen.dohyun = true;
+      renderStickers();
+      dohyunPost(done
+        ? { action: 'use_wish', id: String(ticket.id), title: parts.base || '' }
+        : { action: 'undo_wish', id: String(ticket.id) }).then(function (j) {
+          if (j && j.ok) { renderStickers(); renderDexes(); renderStickerSummary(); }
+        });
+      return;
+    }
     /* 사용할 때는 소원 글 끝에 사용 날짜를 붙이고, 되돌릴 때는 그 표기를 떼어 원래 글로 복원합니다 */
     var text = done
       ? (parts.base ? parts.base + ' (' + wishStampToday() + ')' : '(' + wishStampToday() + ')')
@@ -5301,6 +5643,15 @@ html[data-skin="meonjak"] .craft-only{display:none}
   }
   function deleteWish(id) {
     if (!stickerGuard()) return;
+    var dt = (state.todos || []).filter(function (t) { return t && t.id === id && String(t.memberId) === 'wish_dohyun'; })[0];
+    if (dt) {
+      state.todos = state.todos.filter(function (t) { return !(t && t.id === id); });
+      renderStickers();
+      dohyunPost({ action: 'delete_wish', id: String(id), pin: dohyunPinForPost() }).then(function (j) {
+        if (j && j.ok) { renderStickers(); renderDexes(); renderStickerSummary(); toast('소원권을 지웠어요'); }
+      });
+      return;
+    }
     var before = state.todos.length;
     state.todos = state.todos.filter(function (t) {
       return !(t && t.id === id && String(t.memberId || '').indexOf('wish_') === 0);
@@ -5360,6 +5711,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   }
   function awardDailyAllClear(kidId) {
     if (EVO_KIDS.indexOf(kidId) < 0) return null;
+    if (kidId === 'dohyun') return null;   /* 도현 올클리어·소원권은 새 백엔드 toggle_check 가 멱등 처리합니다 */
     var info = coinInfo(kidId);
     if (!info.total || !info.full) return null;
     var date = todayKey();
@@ -5528,6 +5880,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
       return 0;
     }
     var next = clamp(clampMinutes(state.screenTime[id], limit) + Number(delta || 0), 0, limit);
+    if (id === 'dohyun') { dohyunSetScreen(next); return next; }
     state.screenTime[id] = next;
     commit({ t: 'screen-add', id: id, delta: Number(delta) || 0 });
     return next;
@@ -5651,6 +6004,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!warnCanEditScreen(kidId)) { renderScreens(); return; }
     var limit = SCREEN_LIMITS[kidId] || 420;
     var next = clamp(clampMinutes(state.screenTime[kidId], limit) + delta, 0, limit);
+    if (kidId === 'dohyun') { dohyunPin = dohyunPin || DOHYUN_PIN_CODE; dohyunSetScreen(next); toast(formatMinutes(next) + '로 바꿨어요'); return; }
     state.screenTime[kidId] = next;
     commit({ t: 'screen-add', id: kidId, delta: delta });
     renderScreens();
@@ -6026,6 +6380,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var slot = m.slot;
     var name = memberName(kid);
     var input = $('#warnReasonInput');
+    if (kid === 'dohyun') { dohyunSubmitWarnReason(m, skip); return; }
     if (m.mode === 'add') {
       var raw = skip ? '' : String(input && input.value ? input.value : '');
       var text = skip ? '' : applyWarnDatePrefix(raw, m.datePrefix);
@@ -6059,6 +6414,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var slot = m.slot;
     var name = memberName(kid);
     var cur = warnCountOf(kid, week);
+    if (kid === 'dohyun') { dohyunSubmitWarnRemove(m); return; }
     if (slot < 1 || slot > cur) { closeWarnReasonModal(); return; }
     var next = removeWarnSlot(kid, slot);
     closeWarnReasonModal();
@@ -6071,7 +6427,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!cloudReady) return false;
     var week = currentSundayKey();
     var changed = false;
-    SCREEN_LIMITS && Object.keys(SCREEN_LIMITS).forEach(function (kidId) {
+    ['ihyun'].forEach(function (kidId) {   /* 도현 잠금은 새 백엔드 스냅샷(bans)을 그대로 따릅니다 */
       if (!warnBanSource(kidId, week)) return;
       if (lockScreenForBan(kidId)) changed = true;
     });
@@ -6084,6 +6440,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     (state.todos || []).forEach(function (t) {
       if (!t || String(t.memberId) !== SYS_MEMBER_ID) return;
       var id = String(t.id == null ? '' : t.id);
+      if (isDohyunTodoId(id)) return;   /* 도현 경고 행은 새 백엔드 스냅샷에서 파생합니다 */
       /* 경고 이유 행: 지난주 것이거나, 지금 칸 수(count) 밖으로 밀려난 칸이면 정리합니다 */
       var rm = id.match(WARN_REASON_ID_RE);
       if (rm) {
@@ -6264,7 +6621,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
       return false;
     }
     marker.text = screenWeekText(week);
-    state.screenTime = { dohyun: 0, ihyun: 0 };
+    state.screenTime.ihyun = 0;   /* 도현은 새 전용 백엔드가 자체 주간 리셋 */
     commit({ t: 'screen-reset', week: week, markerText: marker.text });
     renderScreens();
     toast('🔄 일요일이라 이번 주 전자기기 시간이 0분으로 초기화됐어요');
@@ -6290,6 +6647,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var id = String(t.id == null ? '' : t.id);
     if (id === DAILY_RESET_MARKER_ID) return false;
     var memberId = String(t.memberId == null ? '' : t.memberId);
+    if (memberId === 'dohyun' || isDohyunTodoId(t.id)) return false;   /* 도현은 날짜별 checks 라 자정 리셋이 필요 없습니다 */
     if (memberId === 'sys' || memberId === 'notice' || memberId === 'evo' || memberId === 'shopping' || memberId === 'library' || memberId === 'dday') return false;
     if (memberId.indexOf('wish_') === 0) return false;
     var key = String(t.text == null ? '' : t.text).replace(/\s+/g, '');
@@ -6369,10 +6727,11 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var exRow = (state.todos || []).filter(function (t) { return t && String(t.id) === exId; })[0] || null;
     var done = !!(exRow && exRow.done);
     if (!done) {
-      ['dohyun', 'ihyun'].forEach(function (kidId) {
-        var m = memberById(kidId);
-        if (m) m.stars = clamp(Math.floor(Number(m.stars) || 0) + 1, 0, STICKER_MAX);
-      });
+      var mi = memberById('ihyun');
+      if (mi) mi.stars = clamp(Math.floor(Number(mi.stars) || 0) + 1, 0, STICKER_MAX);
+      /* 도현 스티커는 새 전용 백엔드로 +1 (같은 날 1회: 마커가 처리 후 갱신되고 다음 실행은 checkedDay >= yestKey 로 빠집니다) */
+      var ds = clamp(Math.floor(Number(dohyunSnap && dohyunSnap.config && dohyunSnap.config.stars) || 0), 0, STICKER_MAX);
+      if (ds < STICKER_MAX) dohyunPost({ action: 'set_stars', value: Math.min(STICKER_MAX, ds + 1), pin: DOHYUN_PIN_CODE });
     }
     state.todos = state.todos.filter(function (t) { return !(t && String(t.id) === exId); });
     var marker = (state.todos || []).filter(function (t) { return t && String(t.id) === APPA_EX_CHECK_MARKER_ID; })[0];
@@ -6860,6 +7219,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     var err = $('#todoPinErr');
     var value = String(input && input.value ? input.value : '').replace(/[^0-9]/g, '');
     if (value === TODO_EDIT_PIN) {
+      dohyunPin = value;   /* 도현 전용 백엔드 보호 동작 POST 에 함께 보냅니다(메모리에만 보관) */
       closeTodoPinModal();
       if (pinTarget === 'notice') {
         noticeUnlocked = true;
@@ -7039,6 +7399,13 @@ html[data-skin="meonjak"] .craft-only{display:none}
       if (input) input.focus();
       return;
     }
+    if (String(t.memberId) === 'dohyun') {
+      closeTodoEditModal();
+      dohyunPost({ action: 'update_item', id: String(t.id), title: text, pin: dohyunPinForPost() }).then(function (j) {
+        if (j && j.ok) { refreshTodoArea(); toast('✏️ 할 일을 고쳤어요'); }
+      });
+      return;
+    }
     t.text = text;
     commit({ t: 'todo-upd', id: t.id, text: text, memberId: t.memberId });
     closeTodoEditModal();
@@ -7071,6 +7438,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   /* 🔄 오늘 할 일 새로 시작 (어제 완료 표시가 남아 있을 때) */
   function resetTodayTodos(kidId) {
     if (!todoEditGuard()) return;
+    if (kidId === 'dohyun') { dohyunResetToday(); return; }
     var changed = [];
     kidTodos(kidId).forEach(function (t) { if (t.done) { t.done = false; changed.push(t.id); } });
     if (!changed.length) { toast('오늘 할 일이 이미 모두 비어 있어요'); return; }
@@ -7089,6 +7457,12 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!todoEditGuard()) return;
     var v = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 30);
     if (!v) return;
+    if (memberId === 'dohyun') {
+      dohyunPost({ action: 'add_item', title: v, scope: 'custom', pin: dohyunPinForPost() }).then(function (j) {
+        if (j && j.ok) { refreshTodoArea(); renderScreens(); toast('☑️ 도현 할 일을 담았어요'); }
+      });
+      return;
+    }
     var item = { id: 't-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5), memberId: memberId, text: v, done: false };
     state.todos.push(item);
     commit({ t: 'todo-add', todo: item });
@@ -7100,6 +7474,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
   function toggleTodo(id) {
     var t = findTodo(id);
     if (!t) return;
+    if (String(t.memberId) === 'dohyun') { dohyunToggleTodo(t); return; }
     t.done = !t.done;
     var isKid = EVO_KIDS.indexOf(t.memberId) >= 0;
     var evo = syncEvoFor(t.memberId);
@@ -7144,6 +7519,15 @@ html[data-skin="meonjak"] .craft-only{display:none}
     if (!todoEditGuard()) return;
     var t = findTodo(id);
     if (!t) return;
+    if (String(t.memberId) === 'dohyun') {
+      state.todos = state.todos.filter(function (x) { return !x || String(x.id) !== String(id); });
+      refreshTodoArea();
+      dohyunPost({ action: 'delete_item', id: String(id), pin: dohyunPinForPost() }).then(function (j) {
+        if (j && j.ok) toast('할 일을 지웠어요');
+        renderTodos(); renderStickers(); renderStickerSummary(); renderScreens();
+      });
+      return;
+    }
     state.todos = state.todos.filter(function (x) { return !x || String(x.id) !== String(id); });
     syncEvoFor(t.memberId);
     /* 그 할 일의 체크 시각 행(sys-ttime-*)도 함께 지웁니다 */
@@ -7204,6 +7588,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
       case 'skin': cycleSkin(); break;
       case 'evo-sound': toggleEvoSound(); break;
       case 'evo-reset': resetTodayTodos(el.getAttribute('data-kid')); break;
+      case 'dohyun-refresh': refreshAllSources(); break;
       case 'fullscreen': goFullscreen(); break;
       case 'cal-prev':
         calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1);
@@ -7291,6 +7676,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
       case 'screen-lock':
         kidId = el.getAttribute('data-kid');
         screenUnlocked[kidId] = !screenUnlocked[kidId];
+        if (kidId === 'dohyun' && screenUnlocked[kidId]) dohyunPin = dohyunPin || DOHYUN_PIN_CODE;
         renderScreens();
         toast(screenUnlocked[kidId] ? '🔓 사용시간을 바꿀 수 있어요' : '🔒 사용시간을 잠갔어요');
         break;
@@ -7558,6 +7944,8 @@ html[data-skin="meonjak"] .craft-only{display:none}
     restoreScreenTimers();
     setInterval(renderClock, 15000);
     startSyncLoop();
+    dohyunFetch(true).then(function (j) { if (j) dohyunAfterSync(); });
+    setInterval(dohyunPoll, 60000);   /* 도현 전용 백엔드 60초 주기 새로고침 */
     loadWeather();
     loadMeal(false);
     setInterval(function () { renderClock(); }, 60000);
@@ -7567,7 +7955,7 @@ html[data-skin="meonjak"] .craft-only{display:none}
     setInterval(checkAppBuild, 5 * 60 * 1000);
     setInterval(maybeReloadForBuild, 15 * 1000);
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') checkAppBuild();
+      if (document.visibilityState === 'visible') { checkAppBuild(); dohyunPoll(); }
     });
     setInterval(loadWeather, 30 * 60 * 1000);
     setInterval(function () { loadMeal(false); }, 60 * 60 * 1000);

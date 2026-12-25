@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="ko" data-skin="mario">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#fff8ec" />
+<title>서도현 기록장</title>
+<style>
+/* ================= 기본 토큰 ================= */
+:root{
+  --bg1:#fff8ec; --bg2:#e8f4ff;
+  --card:#ffffff; --card2:#fffdf8; --soft:#fff6e6;
+  --text:#3b2e29; --muted:#8a7a6f; --line:#f0e2cf;
+  --accent:#e5484d; --accent2:#ffc53d; --green:#28a745; --blue:#3b82f6; --orange:#e07b26;
+  --shadow:0 10px 26px rgba(120,90,40,.12);
+  --radius:22px; --radius-sm:14px;
+  --chip:#fff3dc; --chip-line:#f0d7a8;
+  --track:#f4e8d4;
+  --bad:#c1502f; --bad-bg:#fff1ec; --bad-line:#f0b4a4;
+  --ok-bg:#eefaf0; --ok-line:#b7e4c0; --ok:#1f7a35;
+}
+html[data-skin="craft"]{
+  --bg1:#17261b; --bg2:#0e1a12;
+  --card:#233528; --card2:#1c2c21; --soft:#26392b;
+  --text:#eaf6e2; --muted:#9db99a; --line:#3d5945;
+  --accent:#7ccb4b; --accent2:#f2c14e; --green:#7ccb4b; --blue:#6fb4ff; --orange:#f2a23c;
+  --shadow:0 6px 0 rgba(0,0,0,.38);
+  --radius:10px; --radius-sm:8px;
+  --chip:#2f4535; --chip-line:#4d6a55;
+  --track:#2b3f31;
+  --bad:#ff9a83; --bad-bg:#3a251f; --bad-line:#7a4636;
+  --ok-bg:#233a27; --ok-line:#4f7a57; --ok:#a9e79a;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0; padding:0;}
+body{
+  min-height:100vh;
+  font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", sans-serif;
+  color:var(--text);
+  background: linear-gradient(160deg, var(--bg1) 0%, var(--bg2) 100%) fixed;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-skin="craft"] body{
+  background-color:#122016;
+  background-image: linear-gradient(160deg, var(--bg1) 0%, var(--bg2) 100%);
+}
+button{font:inherit; color:inherit; cursor:pointer;}
+input,select{font:inherit; color:var(--text);}
+img{display:block;}
+
+.wrap{max-width:1180px; margin:0 auto; padding:14px 14px 48px;}
+
+/* ================= 상단 바 ================= */
+.topbar{
+  position:sticky; top:0; z-index:30;
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+  padding:10px 12px; margin:0 -4px 12px;
+  background:color-mix(in srgb, var(--card) 88%, transparent);
+  border:1.5px solid var(--line); border-radius:18px; box-shadow:var(--shadow);
+  backdrop-filter: blur(8px);
+}
+html[data-skin="craft"] .topbar{border-radius:6px;}
+.avatar{
+  width:46px; height:46px; border-radius:50%; overflow:hidden; flex:0 0 auto;
+  border:2.5px solid var(--accent2); background:var(--soft);
+}
+.avatar img{width:100%; height:100%; object-fit:cover;}
+.who{display:flex; flex-direction:column; min-width:0; flex:1 1 150px;}
+.who h1{margin:0; font-size:20px; letter-spacing:-.02em; line-height:1.15; font-weight:900;}
+.who .sub{font-size:12.5px; color:var(--muted); font-weight:700; display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:2px;}
+.tb-actions{display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-left:auto;}
+.btn{
+  border:1.5px solid var(--line); background:var(--card); color:var(--text);
+  border-radius:999px; padding:8px 12px; font-size:13.5px; font-weight:800; line-height:1.1;
+  display:inline-flex; align-items:center; gap:5px; white-space:nowrap;
+  transition: transform .08s ease, background .15s ease;
+}
+html[data-skin="craft"] .btn{border-radius:4px;}
+.btn:active{transform:scale(.96);}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:#fff;}
+html[data-skin="craft"] .btn.primary{color:#13200f;}
+.btn.ghost{background:transparent;}
+.btn.small{padding:6px 10px; font-size:12.5px;}
+.btn.on{border-color:var(--accent); background:var(--chip); color:var(--text);}
+.btn.danger{color:var(--bad); border-color:var(--bad-line); background:var(--bad-bg);}
+
+.sync{display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:800; padding:4px 9px; border-radius:999px; border:1.5px solid var(--line); background:var(--card2);}
+.sync .dot{width:8px; height:8px; border-radius:50%; background:var(--muted);}
+.sync.ok .dot{background:var(--green);} .sync.ok{color:var(--ok); border-color:var(--ok-line); background:var(--ok-bg);}
+.sync.saving .dot{background:var(--accent2);} .sync.saving{color:var(--orange); border-color:var(--chip-line); background:var(--chip);}
+.sync.error .dot{background:var(--accent);} .sync.error{color:var(--bad); border-color:var(--bad-line); background:var(--bad-bg);}
+
+/* ================= 오류 배너 ================= */
+.banner{
+  display:none; align-items:center; gap:10px; justify-content:space-between;
+  margin:0 0 12px; padding:10px 14px; border-radius:14px;
+  background:var(--bad-bg); border:1.5px solid var(--bad-line); color:var(--bad); font-weight:800; font-size:13.5px;
+}
+.banner.show{display:flex;}
+.banner button{flex:0 0 auto;}
+
+/* ================= 그리드 ================= */
+.grid{display:grid; grid-template-columns:1fr; gap:14px;}
+@media (min-width: 900px){
+  .grid{grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items:start;}
+  .col{display:flex; flex-direction:column; gap:14px;}
+}
+.col{display:flex; flex-direction:column; gap:14px; min-width:0;}
+
+.card{
+  background:var(--card); border:1.5px solid var(--line); border-radius:var(--radius);
+  box-shadow:var(--shadow); padding:16px 16px 14px; min-width:0;
+}
+.card-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;}
+.card-title{margin:0; font-size:17px; font-weight:900; letter-spacing:-.02em;}
+.card-sub{font-size:12.5px; color:var(--muted); font-weight:700; margin-left:auto;}
+.hint{font-size:12.5px; color:var(--muted); line-height:1.5; margin:8px 0 0; word-break:keep-all;}
+
+/* ================= 오늘 할 일 ================= */
+.progress{height:12px; border-radius:999px; background:var(--track); overflow:hidden; border:1px solid var(--line);}
+.progress > i{display:block; height:100%; width:0; background:linear-gradient(90deg, var(--accent2), var(--accent)); border-radius:999px; transition:width .25s ease;}
+html[data-skin="craft"] .progress, html[data-skin="craft"] .progress > i{border-radius:2px;}
+.todo-count{font-size:14px; font-weight:900; color:var(--accent);}
+.todo-list{display:flex; flex-direction:column; gap:8px; margin-top:12px;}
+.todo{
+  display:flex; align-items:center; gap:10px; width:100%; text-align:left;
+  border:1.5px solid var(--line); background:var(--card2); border-radius:16px; padding:10px 12px;
+  transition: transform .07s ease, background .15s ease, border-color .15s ease;
+}
+html[data-skin="craft"] .todo{border-radius:6px;}
+.todo:active{transform:scale(.985);}
+.todo .box{
+  width:28px; height:28px; border-radius:50%; flex:0 0 auto; border:2.5px solid var(--chip-line); background:var(--card);
+  display:flex; align-items:center; justify-content:center; font-size:17px; font-weight:900; color:#fff;
+}
+html[data-skin="craft"] .todo .box{border-radius:4px;}
+.todo .txt{flex:1 1 auto; font-size:16px; font-weight:800; line-height:1.25; word-break:keep-all;}
+.todo .time{font-size:12.5px; font-weight:900; color:var(--muted); background:var(--soft); border-radius:999px; padding:3px 8px; border:1px solid var(--line);}
+.todo.done{border-color:var(--ok-line); background:var(--ok-bg);}
+.todo.done .box{background:var(--green); border-color:var(--green); color:#fff;}
+html[data-skin="craft"] .todo.done .box{color:#12200f;}
+.todo.done .txt{text-decoration:line-through; text-decoration-thickness:2px; text-decoration-color:var(--ok-line); color:var(--muted);}
+.todo .edit-btns{display:flex; gap:4px; flex:0 0 auto;}
+.mini{
+  border:1.5px solid var(--line); background:var(--card); border-radius:999px; padding:5px 8px; font-size:12.5px; font-weight:800; line-height:1;
+}
+html[data-skin="craft"] .mini{border-radius:4px;}
+.mini.danger{color:var(--bad); border-color:var(--bad-line);}
+.todo-foot{display:flex; gap:8px; align-items:center; margin-top:12px; flex-wrap:wrap;}
+.allclear-badge{
+  display:none; align-items:center; gap:8px; margin-top:10px; padding:10px 12px; border-radius:14px;
+  background:var(--ok-bg); border:1.5px solid var(--ok-line); color:var(--ok); font-weight:900; font-size:14px;
+}
+.allclear-badge.show{display:flex;}
+.empty{font-size:13.5px; color:var(--muted); font-weight:700; padding:10px 2px;}
+
+/* ================= 경고 ================= */
+.warn-count{font-size:14px; font-weight:900; color:var(--orange); margin-left:auto;}
+.warn-slots{display:grid; grid-template-columns:repeat(5, 1fr); gap:8px;}
+.warn-slot{
+  aspect-ratio:1 / .9; border-radius:14px; border:2px dashed var(--chip-line); background:var(--card2);
+  display:flex; align-items:center; justify-content:center; font-size:22px; padding:0;
+}
+html[data-skin="craft"] .warn-slot{border-radius:4px;}
+.warn-slot.on{border:2px solid var(--bad-line); background:linear-gradient(180deg, #ffe9e1, #ffd4c6);}
+html[data-skin="craft"] .warn-slot.on{background:#4a2c22;}
+.warn-slot:disabled{cursor:default; opacity:.92;}
+.warn-reasons{margin-top:9px; display:flex; flex-direction:column; gap:5px;}
+.warn-reason{
+  display:flex; gap:7px; align-items:flex-start; width:100%; text-align:left;
+  border:1px solid var(--line); background:var(--card2); border-radius:10px; padding:6px 9px;
+  font-size:13.5px; font-weight:700; line-height:1.35; word-break:keep-all;
+}
+.warn-reason.on{cursor:pointer;}
+.warn-reason .n{font-weight:900; color:var(--orange); flex:0 0 auto;}
+.warn-reason .t{flex:1 1 auto;}
+.warn-reason .t.blank{color:var(--muted); font-weight:600;}
+.warn-status{margin-top:9px; padding:9px 11px; border-radius:12px; background:var(--bad-bg); border:1.5px solid var(--bad-line); color:var(--bad); font-size:13.5px; font-weight:900; line-height:1.4; word-break:keep-all;}
+
+/* ================= 스티커·소원권 ================= */
+.stars{display:flex; gap:6px; align-items:center; flex-wrap:wrap;}
+.star-btn{border:none; background:transparent; font-size:30px; line-height:1; padding:2px 1px; filter:grayscale(1) opacity(.32); transition:transform .08s ease;}
+.star-btn.on{filter:none;}
+.star-btn:active{transform:scale(1.15);}
+.star-btn:disabled{cursor:default;}
+.star-count{font-size:15px; font-weight:900; color:var(--orange); margin-left:6px;}
+.wish-list{display:flex; flex-direction:column; gap:8px; margin-top:10px;}
+.wish{border:1.5px solid var(--line); background:var(--card2); border-radius:14px; padding:10px; display:flex; flex-direction:column; gap:7px;}
+html[data-skin="craft"] .wish{border-radius:6px;}
+.wish-row{display:flex; gap:6px; align-items:center; flex-wrap:wrap;}
+.wish input{flex:1 1 150px; min-width:0; border:1.5px solid var(--line); border-radius:10px; padding:8px 10px; font-size:14px; font-weight:700; background:var(--card);}
+.wish input::placeholder{color:var(--muted); font-weight:600;}
+.wish.used{opacity:.92;}
+.wish .used-badge{font-size:12px; font-weight:900; color:var(--ok); background:var(--ok-bg); border:1px solid var(--ok-line); border-radius:999px; padding:2px 8px; white-space:nowrap;}
+.wish .wish-title{font-size:14.5px; font-weight:800; flex:1 1 auto; word-break:keep-all;}
+.wish .memo{font-size:12.5px; color:var(--muted); font-weight:700;}
+.sec-label{font-size:12.5px; font-weight:900; color:var(--muted); margin:12px 0 2px; letter-spacing:.01em;}
+
+/* ================= 올클리어·진화·전자기기 ================= */
+.slot-row{display:grid; grid-template-columns:repeat(10, 1fr); gap:5px;}
+.slot{aspect-ratio:1; border-radius:50%; border:2px dashed var(--chip-line); background:var(--card2); display:flex; align-items:center; justify-content:center; font-size:15px;}
+html[data-skin="craft"] .slot{border-radius:3px;}
+.slot.on{border:2px solid var(--accent2); background:var(--chip);}
+.evo-row{display:grid; grid-template-columns:repeat(7, 1fr); gap:6px; margin-top:4px;}
+.evo-day{border:2px dashed var(--chip-line); border-radius:14px; background:var(--card2); padding:8px 2px 7px; text-align:center; display:flex; flex-direction:column; gap:2px; align-items:center;}
+html[data-skin="craft"] .evo-day{border-radius:4px;}
+.evo-day .d{font-size:12px; font-weight:900; color:var(--muted);}
+.evo-day .i{font-size:19px; line-height:1; filter:grayscale(1) opacity(.3);}
+.evo-day.on{border-color:var(--accent2); background:var(--chip);}
+.evo-day.on .i{filter:none;}
+.evo-day.today{box-shadow:0 0 0 2.5px var(--accent) inset;}
+.screen-top{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap;}
+.screen-num{font-size:24px; font-weight:900; color:var(--text); letter-spacing:-.02em;}
+.screen-num small{font-size:14px; color:var(--muted); font-weight:800;}
+.screen-ctl{display:flex; gap:8px; align-items:center; margin-top:10px;}
+.screen-ctl input[type=range]{flex:1 1 auto; accent-color:var(--accent); height:28px;}
+.screen-lock{margin-top:9px; padding:9px 11px; border-radius:12px; background:var(--bad-bg); border:1.5px solid var(--bad-line); color:var(--bad); font-weight:900; font-size:13.5px;}
+
+/* ================= 시간표 ================= */
+details.day{border:1.5px solid var(--line); border-radius:14px; background:var(--card2); margin-top:8px; overflow:hidden;}
+html[data-skin="craft"] details.day{border-radius:6px;}
+details.day summary{list-style:none; cursor:pointer; padding:10px 12px; font-weight:900; font-size:14.5px; display:flex; align-items:center; gap:8px;}
+details.day summary::-webkit-details-marker{display:none;}
+details.day summary .today-tag{font-size:11.5px; background:var(--accent); color:#fff; border-radius:999px; padding:2px 8px;}
+html[data-skin="craft"] details.day summary .today-tag{color:#13200f;}
+details.day .slots{padding:0 12px 10px; display:flex; flex-direction:column; gap:4px;}
+.trow{display:flex; gap:9px; font-size:13.5px; padding:5px 0; border-top:1px dashed var(--line); align-items:flex-start;}
+.trow .tm{flex:0 0 86px; font-weight:900; color:var(--muted); font-variant-numeric:tabular-nums; font-size:12.5px; padding-top:1px;}
+.trow .lb{flex:1 1 auto; font-weight:800;}
+.trow.cat-sleep .lb{color:var(--muted);}
+.trow.cat-school .lb{color:var(--blue);}
+.trow.cat-academy .lb{color:var(--orange);}
+.trow.cat-ball .lb{color:var(--green);}
+.trow.cat-climb .lb{color:var(--accent);}
+.trow .nt{font-size:12px; color:var(--muted); font-weight:800;}
+
+/* ================= 모달 ================= */
+.backdrop{position:fixed; inset:0; background:rgba(35,25,15,.45); display:none; align-items:flex-end; justify-content:center; z-index:60; padding:0;}
+.backdrop.open{display:flex;}
+@media (min-width: 640px){ .backdrop{align-items:center; padding:20px;} }
+.sheet{width:100%; max-width:440px; background:var(--card); border-radius:22px 22px 0 0; border:1.5px solid var(--line); padding:18px 16px 18px; box-shadow:0 -8px 30px rgba(0,0,0,.18); max-height:88vh; overflow:auto;}
+@media (min-width: 640px){ .sheet{border-radius:22px;} }
+html[data-skin="craft"] .sheet{border-radius:8px;}
+.sheet h3{margin:0 0 10px; font-size:18px; font-weight:900;}
+.sheet .close-row{display:flex; justify-content:flex-end; margin:-6px -4px 0 0;}
+.field{margin-top:10px;}
+.field label{display:block; font-size:12.5px; font-weight:900; color:var(--muted); margin-bottom:5px;}
+.field input, .field select{width:100%; border:1.5px solid var(--line); border-radius:12px; padding:10px 12px; font-size:15px; font-weight:700; background:var(--card2);}
+.field input:focus, .field select:focus{outline:2px solid var(--accent2); outline-offset:1px;}
+.sheet-actions{display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;}
+.sheet-actions .btn{flex:1 1 auto; justify-content:center; padding:11px 14px; font-size:15px;}
+.pin-input{letter-spacing:.5em; font-size:22px !important; text-align:center; font-weight:900 !important;}
+.pin-err{color:var(--bad); font-size:13px; font-weight:800; margin-top:8px; min-height:18px;}
+.chips{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;}
+.chip{border:1.5px solid var(--chip-line); background:var(--chip); border-radius:999px; padding:7px 11px; font-size:13.5px; font-weight:800;}
+.chip.on{border-color:var(--accent); background:var(--accent); color:#fff;}
+html[data-skin="craft"] .chip.on{color:#13200f;}
+.toast{position:fixed; left:50%; bottom:22px; transform:translate(-50%, 20px); background:#2f2620; color:#fff; padding:10px 16px; border-radius:999px; font-size:13.5px; font-weight:800; opacity:0; pointer-events:none; transition:all .2s ease; z-index:80; max-width:90vw; text-align:center;}
+.toast.show{opacity:1; transform:translate(-50%, 0);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="avatar"><img id="avatarImg" src="./avatars/dohyun.webp" alt="도현" /></div>
+    <div class="who">
+      <h1>서도현 기록장</h1>
+      <div class="sub">
+        <span id="dateLabel">불러오는 중…</span>
+        <span id="clockLabel"></span>
+        <span class="sync" id="syncBadge"><i class="dot"></i><span>연결 중…</span></span>
+      </div>
+    </div>
+    <div class="tb-actions">
+      <button class="btn ghost" type="button" data-act="refresh" title="서버에서 다시 불러오기">🔄 새로고침</button>
+      <button class="btn" type="button" id="skinBtn" data-act="skin" title="스킨 바꾸기">⛏️ 크래프트</button>
+      <button class="btn" type="button" id="lockBtn" data-act="unlock" title="수정 잠금 풀기">🔒 수정</button>
+    </div>
+  </header>
+
+  <div class="banner" id="errorBanner">
+    <span id="errorText">오류가 났어요.</span>
+    <button class="btn small" type="button" data-act="refresh">다시 시도</button>
+  </div>
+
+  <main class="grid" id="main">
+    <div class="col" id="colLeft"></div>
+    <div class="col" id="colRight"></div>
+  </main>
+</div>
+
+<!-- PIN 모달 -->
+<div class="backdrop" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+  <div class="sheet">
+    <h3 id="pinTitle">🔒 수정 잠금 풀기</h3>
+    <p class="hint" style="margin-top:0">할 일 추가·수정·삭제, 스티커, 경고, 소원권 추가·삭제, 전자기기 시간은 잠금을 풀어야 바꿀 수 있어요.</p>
+    <div class="field">
+      <label for="pinInput">비밀번호 4자리</label>
+      <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" />
+    </div>
+    <div class="pin-err" id="pinErr"></div>
+    <div class="sheet-actions">
+      <button class="btn ghost" type="button" data-act="pin-cancel">취소</button>
+      <button class="btn primary" type="button" data-act="pin-submit">풀기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 할 일 추가/수정 모달 -->
+<div class="backdrop" id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle">
+  <div class="sheet">
+    <h3 id="itemModalTitle">할 일 추가</h3>
+    <input type="hidden" id="itemIdInput" />
+    <div class="field">
+      <label for="itemTitleInput">할 일 이름</label>
+      <input id="itemTitleInput" type="text" maxlength="40" placeholder="예: 방 정리하기" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="itemScopeSel">종류</label>
+      <select id="itemScopeSel">
+        <option value="daily">매일 (날마다 새로 체크)</option>
+        <option value="weekday">평일만 (월~금)</option>
+        <option value="hw">요일 숙제 (정한 요일만)</option>
+        <option value="custom">계속 (매일 보이는 내 할 일)</option>
+      </select>
+    </div>
+    <div class="field" id="itemWeekdayField" style="display:none">
+      <label for="itemWeekdaySel">요일</label>
+      <select id="itemWeekdaySel">
+        <option value="mon">월요일</option>
+        <option value="tue">화요일</option>
+        <option value="wed">수요일</option>
+        <option value="thu">목요일</option>
+        <option value="fri">금요일</option>
+        <option value="sat">토요일</option>
+        <option value="sun">일요일</option>
+      </select>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn ghost" type="button" data-act="item-cancel">취소</button>
+      <button class="btn primary" type="button" data-act="item-save">저장</button>
+    </div>
+    <div class="sheet-actions" id="itemDeleteRow" style="display:none">
+      <button class="btn danger" type="button" data-act="item-delete">이 할 일 삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- 경고 이유 모달 -->
+<div class="backdrop" id="warnModal" role="dialog" aria-modal="true" aria-labelledby="warnModalTitle">
+  <div class="sheet">
+    <h3 id="warnModalTitle">⚠️ 경고 이유</h3>
+    <p class="hint" style="margin-top:0" id="warnModalSub"></p>
+    <div class="chips" id="warnChipWrap"></div>
+    <div class="field">
+      <label for="warnCustomInput">이유 (직접 입력)</label>
+      <input id="warnCustomInput" type="text" maxlength="80" placeholder="예: 12/25 씻고 양치하기 x" autocomplete="off" />
+    </div>
+    <div class="sheet-actions">
+      <button class="btn ghost" type="button" data-act="warn-cancel">닫기</button>
+      <button class="btn primary" type="button" data-act="warn-save">저장</button>
+    </div>
+    <div class="sheet-actions" id="warnExtraRow" style="display:none">
+      <button class="btn ghost" type="button" data-act="warn-skip">이유 없이 추가</button>
+      <button class="btn danger" type="button" data-act="warn-remove">이 칸 취소 (경고 −1)</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var API_URL = 'https://script.google.com/macros/s/AKfycbw-5XXpVoGAplFG1_eXB94Idb-hRzPDn31BL1KstmBnhzLqiikNO7R_TaPaq4ZsBgipEg/exec';
+  var LS_SKIN = 'dohyun_board_skin_v1';
+  var LS_SYNC = 'dohyun_board_last_sync_v1';
+
+  var DAY_KO = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토', sun: '일' };
+  var DAY_FULL = { mon: '월요일', tue: '화요일', wed: '수요일', thu: '목요일', fri: '금요일', sat: '토요일', sun: '일요일' };
+  var DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  var WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+  var STAGE_ICONS = ['🥚', '🍄', '🌸', '🍃', '⭐', '🔥', '👑'];
+
+  // 도현 시간표 (기존 대시보드와 동일)
+  var SCHEDULE = {
+    mon: [
+      { from: '08:00', to: '09:00', cat: 'morning', label: '티볼' },
+      { from: '09:00', to: '14:30', cat: 'school', label: '학교' },
+      { from: '14:30', to: '15:30', cat: 'homework', label: '국어 숙제' },
+      { from: '15:30', to: '16:30', cat: 'climb', label: '클라이밍' },
+      { from: '16:30', to: '18:50', cat: 'homework', label: '수학 숙제' },
+      { from: '18:50', to: '21:00', cat: 'climb', label: '유니티 농구' },
+      { from: '21:00', to: '22:00', cat: 'rest', label: '자유 · 취침 준비' },
+      { from: '22:00', to: '24:00', cat: 'sleep', label: '취침', note: '10시 취침' }
+    ],
+    tue: [
+      { from: '08:00', to: '09:00', cat: 'homework', label: '한자 숙제' },
+      { from: '09:00', to: '14:30', cat: 'school', label: '학교' },
+      { from: '14:30', to: '14:40', cat: 'rest', label: '이동 · 준비' },
+      { from: '14:40', to: '17:20', cat: 'academy', label: '리틀팍스' },
+      { from: '17:20', to: '18:00', cat: 'rest', label: '저녁 · 이동' },
+      { from: '18:00', to: '19:30', cat: 'ball', label: '박지성 축구' },
+      { from: '19:30', to: '21:30', cat: 'homework', label: '리틀팍스 숙제' },
+      { from: '21:30', to: '22:00', cat: 'rest', label: '자유 · 취침 준비' },
+      { from: '22:00', to: '24:00', cat: 'sleep', label: '취침', note: '10시 취침' }
+    ],
+    wed: [
+      { from: '08:00', to: '09:00', cat: 'morning', label: '티볼' },
+      { from: '09:00', to: '13:30', cat: 'school', label: '학교' },
+      { from: '13:30', to: '16:00', cat: 'homework', label: '리틀팍스 숙제' },
+      { from: '16:00', to: '17:00', cat: 'climb', label: '클라이밍' },
+      { from: '17:00', to: '22:00', cat: 'homework', label: '리틀팍스 숙제' },
+      { from: '22:00', to: '24:00', cat: 'sleep', label: '취침', note: '10시 취침' }
+    ],
+    thu: [
+      { from: '08:00', to: '09:00', cat: 'homework', label: '주산 숙제' },
+      { from: '09:00', to: '14:30', cat: 'school', label: '학교' },
+      { from: '14:30', to: '14:40', cat: 'rest', label: '이동 · 준비' },
+      { from: '14:40', to: '17:20', cat: 'academy', label: '리틀팍스' },
+      { from: '17:20', to: '22:00', cat: 'homework', label: '수학 · 주산 · 한자 숙제' },
+      { from: '22:00', to: '24:00', cat: 'sleep', label: '취침', note: '10시 취침' }
+    ],
+    fri: [
+      { from: '08:00', to: '09:00', cat: 'morning', label: '티볼' },
+      { from: '09:00', to: '14:30', cat: 'school', label: '학교' },
+      { from: '14:30', to: '15:40', cat: 'ball', label: '배드민턴 방과후' },
+      { from: '15:40', to: '22:30', cat: 'homework', label: '수학 · 국어 · 리틀팍스 숙제' },
+      { from: '22:30', to: '24:00', cat: 'sleep', label: '취침', note: '10시 30분 취침' }
+    ],
+    sat: [
+      { from: '09:00', to: '22:30', cat: 'homework', label: '리틀팍스 · 수학 · 국어 · 일기 · 한국사 숙제' },
+      { from: '22:30', to: '24:00', cat: 'sleep', label: '취침', note: '10시 30분 취침' }
+    ],
+    sun: [
+      { from: '09:00', to: '21:30', cat: 'homework', label: '리틀팍스 · 수학 · 국어 · 독서록 · 한국사 숙제' },
+      { from: '21:30', to: '24:00', cat: 'sleep', label: '취침', note: '9시 30분 취침' }
+    ]
+  };
+
+  var S = null;              // 서버 상태 스냅샷
+  var unlocked = false;      // 2580 잠금 해제 여부 (메모리에만)
+  var pinCode = '';          // 해제 중일 때만 보관
+  var inflight = 0;          // 진행 중인 요청 수
+  var lastActionAt = 0;
+  var refreshTimer = null;
+  var clockTimer = null;
+  var toastTimer = null;
+  var bannerTimer = null;
+  var warnCtx = { slot: 0, existing: false, count: 0 };
+  var itemModalMode = 'add';
+  var openDay = null;
+
+  /* ---------------------------------------------------------------- 유틸 */
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function parseDate(s) { var p = String(s).split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
+  function dowOf(dateStr) { return ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][parseDate(dateStr).getDay()]; }
+  function isWeekdayDow(dow) { return WEEKDAYS.indexOf(dow) >= 0; }
+  function fmtKoreanDate(dateStr) {
+    var d = parseDate(dateStr);
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DAY_FULL[dowOf(dateStr)];
+  }
+  function fmtMD(dateStr) {
+    var p = String(dateStr || '').split(/[- :]/);
+    if (p.length < 3) return '';
+    return Number(p[1]) + '/' + Number(p[2]);
+  }
+  function nowHM() { var d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2400);
+  }
+  function showBanner(msg) {
+    $('errorText').textContent = msg;
+    $('errorBanner').classList.add('show');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(function () { $('errorBanner').classList.remove('show'); }, 8000);
+  }
+  function hideBanner() { $('errorBanner').classList.remove('show'); }
+
+  function setSync(kind, text) {
+    var b = $('syncBadge');
+    b.className = 'sync ' + kind;
+    var label = text || (kind === 'ok' ? '동기화됨' : kind === 'saving' ? '저장 중…' : '오류 · 재시도');
+    b.querySelector('span').textContent = label;
+  }
+
+  /* ---------------------------------------------------------------- 스킨 */
+  function applySkin(skin, persistLocal) {
+    var s = skin === 'craft' ? 'craft' : 'mario';
+    document.documentElement.setAttribute('data-skin', s);
+    var btn = $('skinBtn');
+    if (btn) btn.textContent = s === 'mario' ? '⛏️ 크래프트' : '🍄 마리오';
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', s === 'mario' ? '#fff8ec' : '#17261b');
+    if (persistLocal) { try { localStorage.setItem(LS_SKIN, s); } catch (e) {} }
+  }
+
+  /* ---------------------------------------------------------------- 서버 통신 */
+  function fetchState(silent) {
+    if (inflight > 0 && !silent) return;
+    if (!silent) setSync('saving', '불러오는 중…');
+    inflight++;
+    fetch(API_URL + '?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        inflight = Math.max(0, inflight - 1);
+        if (j && j.ok) {
+          hideBanner();
+          applyState(j);
+          setSync('ok');
+          try { localStorage.setItem(LS_SYNC, String(Date.now())); } catch (e) {}
+        } else {
+          setSync('error');
+          showBanner((j && j.message) || '서버 응답이 올바르지 않아요.');
+        }
+      })
+      .catch(function () {
+        inflight = Math.max(0, inflight - 1);
+        setSync('error');
+        showBanner('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      });
+  }
+
+  function post(body) {
+    inflight++;
+    setSync('saving');
+    var payload = JSON.stringify(body);
+    return fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: payload,
+      cache: 'no-store'
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        inflight = Math.max(0, inflight - 1);
+        if (j && j.ok === false) {
+          if (j.error === 'pin') {
+            unlocked = false; pinCode = '';
+            toast('🔒 비밀번호가 맞지 않아요');
+            renderAll();
+          } else {
+            showBanner(j.message || '저장하지 못했어요.');
+            setSync('error');
+          }
+          return j;
+        }
+        if (j && j.ok) {
+          hideBanner();
+          applyState(j);
+          setSync('ok');
+          try { localStorage.setItem(LS_SYNC, String(Date.now())); } catch (e) {}
+        }
+        return j;
+      })
+      .catch(function () {
+        inflight = Math.max(0, inflight - 1);
+        setSync('error');
+        showBanner('저장하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.');
+        fetchState(true);
+        return { ok: false };
+      });
+  }
+
+  function protectedPost(body) {
+    if (!unlocked) { toast('🔒 수정을 눌러 잠금을 풀어 주세요'); return Promise.resolve({ ok: false, error: 'locked' }); }
+    body.pin = pinCode;
+    return post(body);
+  }
+
+  function applyState(j) {
+    S = j;
+    // 서버 스킨이 기준 (다른 기기에서 바꾼 것도 따라감)
+    if (j.config && j.config.skin) applySkin(j.config.skin, true);
+    lastActionAt = Date.now();
+    renderAll();
+  }
+
+  /* ---------------------------------------------------------------- 상태 파생 */
+  function doneMap() {
+    var m = {};
+    (S.checks || []).forEach(function (c) { m[c.item_id] = c; });
+    return m;
+  }
+  function itemsForToday() {
+    var date = S.serverDate;
+    var dow = dowOf(date);
+    var wd = isWeekdayDow(dow);
+    return (S.items || []).filter(function (it) {
+      if (it.scope === 'daily' || it.scope === 'custom') return true;
+      if (it.scope === 'weekday') return wd;
+      if (it.scope === 'hw') return it.weekday === dow;
+      return false;
+    }).sort(function (a, b) {
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+  }
+  function editingInMain() {
+    var el = document.activeElement;
+    if (!el) return false;
+    var tag = (el.tagName || '').toUpperCase();
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return false;
+    return !!(el.closest && el.closest('#main'));
+  }
+
+  /* ---------------------------------------------------------------- 렌더 */
+  function renderAll() {
+    if (!S) return;
+    $('dateLabel').textContent = fmtKoreanDate(S.serverDate);
+    $('clockLabel').textContent = S.serverTime ? S.serverTime.slice(0, 5) : nowHM();
+    var lockBtn = $('lockBtn');
+    lockBtn.textContent = unlocked ? '🔓 완료' : '🔒 수정';
+    lockBtn.classList.toggle('on', unlocked);
+    applySkin(S.config.skin, false);
+
+    renderTodos();
+    renderWarnings();
+    renderStickers();
+    renderOclear();
+    renderEvolution();
+    renderScreen();
+    renderTimetable();
+  }
+
+  /* ---------- 오늘 할 일 ---------- */
+  function renderTodos() {
+    var items = itemsForToday();
+    var dm = doneMap();
+    var doneN = items.filter(function (it) { return !!(dm[it.id]); }).length;
+    var total = items.length;
+    var pct = total ? Math.round((doneN / total) * 100) : 0;
+    var dow = dowOf(S.serverDate);
+    var allDone = total > 0 && doneN === total;
+    var html = '';
+    html += '<section class="card" aria-label="오늘 할 일">';
+    html += '<div class="card-head"><h2 class="card-title">✅ 오늘 할 일</h2>';
+    html += '<span class="hint" style="margin:0">' + esc((parseDate(S.serverDate).getMonth() + 1) + '월 ' + parseDate(S.serverDate).getDate() + '일 (' + DAY_KO[dow] + ')') + '</span>';
+    html += '<span class="todo-count">' + doneN + ' / ' + total + '</span></div>';
+    html += '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + doneN + '"><i style="width:' + pct + '%"></i></div>';
+    html += '<div class="todo-list">';
+    if (!items.length) {
+      html += '<div class="empty">오늘 할 일이 없어요.' + (unlocked ? ' 아래 “＋ 할 일 추가”로 넣어 보세요.' : '') + '</div>';
+    }
+    items.forEach(function (it) {
+      var c = dm[it.id];
+      var isDone = !!c;
+      html += '<div class="todo' + (isDone ? ' done' : '') + '">';
+      html += '<button type="button" class="todo-main" data-act="toggle" data-id="' + esc(it.id) + '" aria-pressed="' + (isDone ? 'true' : 'false') + '" aria-label="' + esc(it.title + (isDone ? ' 체크 해제' : ' 완료 체크')) + '" style="all:unset;display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;cursor:pointer;">';
+      html += '<span class="box">' + (isDone ? '✓' : '') + '</span>';
+      html += '<span class="txt">' + esc(it.title) + '</span>';
+      html += '</button>';
+      if (isDone && c.done_time) html += '<span class="time">' + esc(c.done_time) + '</span>';
+      if (unlocked) {
+        html += '<span class="edit-btns">';
+        if (it.scope === 'custom' || it.scope === 'daily' || it.scope === 'hw' || it.scope === 'weekday') {
+          html += '<button type="button" class="mini" data-act="item-edit" data-id="' + esc(it.id) + '" aria-label="' + esc(it.title + ' 수정') + '">✏️</button>';
+        }
+        html += '<button type="button" class="mini danger" data-act="item-delete-quick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.title + ' 삭제') + '">🗑</button>';
+        html += '</span>';
+      }
+      html += '</div>';
+    });
+    html += '</div>';
+    html += '<div class="todo-foot">';
+    if (unlocked) html += '<button type="button" class="btn primary" data-act="item-add">＋ 할 일 추가</button>';
+    html += '<span class="hint" style="margin:0">체크는 누구나 바로 · 추가·수정은 🔒 수정(2580)</span>';
+    html += '</div>';
+    html += '<div class="allclear-badge' + (allDone ? ' show' : '') + '">🌞 오늘 올클리어! 오늘 할 일을 다 끝냈어요' + (S.oclear && S.oclear.today_earned ? ' · 올클리어 +1 받았어요' : '') + '</div>';
+    html += '</section>';
+    $('colLeft').innerHTML = html + '<div id="leftRest"></div>';
+    renderLeftRest();
+  }
+
+  function renderLeftRest() {
+    var html = '';
+    // 진화
+    var evo = S.evolution || { week_dates: [], dates: [], count: 0 };
+    var doneSet = {};
+    (evo.dates || []).forEach(function (d) { doneSet[d] = true; });
+    html += '<section class="card" style="margin-top:14px" aria-label="파워업 진화">';
+    html += '<div class="card-head"><h2 class="card-title">🍄 파워업 진화</h2><span class="card-sub">일~토 7일 · ' + evo.count + ' / 7일' + (evo.count > 0 ? ' · Lv.' + evo.count : '') + '</span></div>';
+    html += '<div class="evo-row">';
+    (evo.week_dates || []).forEach(function (d, idx) {
+      var on = !!doneSet[d];
+      var isToday = d === S.serverDate;
+      html += '<div class="evo-day' + (on ? ' on' : '') + (isToday ? ' today' : '') + '" title="' + esc(d) + '">' +
+        '<span class="d">' + esc(DAY_KO[dowOf(d)]) + '</span>' +
+        '<span class="i">' + (on ? STAGE_ICONS[Math.min(idx, STAGE_ICONS.length - 1)] : '·') + '</span>' +
+        '<span class="d">' + esc(Number(d.slice(8, 10)) + '일') + '</span></div>';
+    });
+    html += '</div>';
+    html += '<p class="hint">그날 할 일을 모두 끝내면 하루 1일이 쌓여요. 7일을 다 채우면 Lv.7 완성!</p>';
+    html += '</section>';
+    // 전자기기
+    var cfg = S.config;
+    html += '<section class="card" style="margin-top:14px" aria-label="이번 주 전자기기">';
+    html += '<div class="card-head"><h2 class="card-title">📱 이번 주 전자기기</h2><span class="card-sub">' + esc((S.weekStart || '').slice(5).replace('-', '/')) + ' ~ ' + esc(addDaysStr(S.weekStart, 6).slice(5).replace('-', '/')) + '</span></div>';
+    if (cfg.banned) {
+      html += '<div class="screen-top"><span class="screen-num">0분<small> / 0분</small></span></div>';
+      html += '<div class="progress" style="margin-top:8px"><i style="width:0%"></i></div>';
+      var src = cfg.ban_source || '';
+      html += '<div class="screen-lock">⛔ ' + (src === S.weekStart ? '이번 주 경고 5칸' : '지난주 경고 5칸') + ' · 이번 주 전자기기 0분' + (cfg.banned_next_week ? ' (다음 주도 0분)' : '') + '</div>';
+    } else {
+      html += '<div class="screen-top"><span class="screen-num">' + cfg.screen_time_min + '분<small> / ' + cfg.screen_time_max + '분</small></span></div>';
+      var spct = cfg.screen_time_max ? Math.min(100, Math.round((cfg.screen_time_min / cfg.screen_time_max) * 100)) : 0;
+      html += '<div class="progress" style="margin-top:8px"><i style="width:' + spct + '%"></i></div>';
+      if (unlocked) {
+        html += '<div class="screen-ctl">' +
+          '<button type="button" class="btn small" data-act="screen-dec" aria-label="10분 빼기">−10</button>' +
+          '<input type="range" id="screenSlider" min="0" max="' + cfg.screen_time_max + '" step="10" value="' + cfg.screen_time_min + '" aria-label="이번 주 전자기기 사용 시간" />' +
+          '<button type="button" class="btn small" data-act="screen-inc" aria-label="10분 더하기">+10</button>' +
+          '</div>';
+      } else {
+        html += '<p class="hint">사용 시간 바꾸기는 🔒 수정(2580)을 연 뒤 할 수 있어요.</p>';
+      }
+      if (cfg.banned_next_week) html += '<div class="screen-lock">⛔ 다음 주도 전자기기 0분이에요</div>';
+    }
+    html += '</section>';
+    // 시간표
+    var todayDow = dowOf(S.serverDate);
+    if (!openDay) openDay = todayDow;
+    html += '<section class="card" style="margin-top:14px" aria-label="이번 주 시간표">';
+    html += '<div class="card-head"><h2 class="card-title">🗓 이번 주 시간표</h2><span class="card-sub">눌러서 펼쳐 보기</span></div>';
+    DAY_ORDER.forEach(function (d) {
+      var slots = SCHEDULE[d] || [];
+      var isToday = d === todayDow;
+      html += '<details class="day"' + (d === openDay ? ' open' : '') + ' data-day="' + d + '"><summary>' + esc(DAY_FULL[d]) + (isToday ? ' <span class="today-tag">오늘</span>' : '') + '<span style="margin-left:auto;font-size:12px;color:var(--muted);font-weight:800">' + esc(sleepNote(slots)) + '</span></summary><div class="slots">';
+      slots.forEach(function (sl) {
+        html += '<div class="trow cat-' + esc(sl.cat) + '"><span class="tm">' + esc(sl.from + '~' + sl.to) + '</span><span class="lb">' + esc(sl.label) + (sl.note ? ' <span class="nt">· ' + esc(sl.note) + '</span>' : '') + '</span></div>';
+      });
+      html += '</div></details>';
+    });
+    html += '</section>';
+    $('leftRest').innerHTML = html;
+  }
+
+  function sleepNote(slots) {
+    for (var i = 0; i < slots.length; i++) if (slots[i].cat === 'sleep' && slots[i].note) return slots[i].note;
+    return '';
+  }
+  function addDaysStr(dateStr, n) {
+    if (!dateStr) return '';
+    var d = parseDate(dateStr);
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  /* ---------- 경고 ---------- */
+  function renderWarnings() {
+    var w = S.warnings || [];
+    var count = w.length;
+    var max = 5;
+    var html = '';
+    html += '<section class="card" aria-label="이번 주 경고">';
+    html += '<div class="card-head"><h2 class="card-title">⚠️ 이번 주 경고</h2><span class="warn-count">' + count + ' / ' + max + '</span></div>';
+    html += '<div class="warn-slots">';
+    for (var i = 0; i < max; i++) {
+      var on = i < count;
+      html += '<button type="button" class="warn-slot' + (on ? ' on' : '') + '" data-act="warn-slot" data-slot="' + (i + 1) + '" ' + (unlocked ? '' : 'disabled') + ' aria-label="경고 ' + (i + 1) + '번째 칸 ' + (on ? '(찍힘)' : '(비어 있음)') + '">' + (on ? '⚠️' : '') + '</button>';
+    }
+    html += '</div>';
+    html += '<div class="warn-reasons">';
+    for (var k = 0; k < count; k++) {
+      var row = w[k] || { reason: '' };
+      var editable = unlocked;
+      if (editable) {
+        html += '<button type="button" class="warn-reason on" data-act="warn-slot" data-slot="' + (k + 1) + '" aria-label="' + (k + 1) + '번째 경고 이유 수정"><span class="n">' + (k + 1) + '.</span><span class="t' + (row.reason ? '' : ' blank') + '">' + esc(row.reason || '(이유 없음)') + '</span><span aria-hidden="true">✏️</span></button>';
+      } else {
+        html += '<div class="warn-reason"><span class="n">' + (k + 1) + '.</span><span class="t' + (row.reason ? '' : ' blank') + '">' + esc(row.reason || '(이유 없음)') + '</span></div>';
+      }
+    }
+    html += '</div>';
+    if (count >= max) {
+      html += '<div class="warn-status">⛔ 경고 5칸을 다 채웠어요 · 이번 주 + 다음 주 전자기기 0분</div>';
+    } else if (S.config.banned) {
+      html += '<div class="warn-status">⛔ 지난주 경고 5칸 · 이번 주 전자기기 0분</div>';
+    }
+    html += '<p class="hint">일~토 5칸 · 5칸을 다 채우면 이번 주 + 다음 주 전자기기가 0분이 돼요. 같은 주에 5칸 아래로 줄이면 풀려요. ' + (unlocked ? '빈 칸을 눌러 경고를 찍고, 찍힌 칸을 눌러 이유를 고치거나 취소해요.' : '찍기·수정은 🔒 수정(2580)으로만.') + '</p>';
+    html += '</section>';
+    $('colRight').innerHTML = html + '<div id="rightRest"></div>';
+    renderRightRest();
+  }
+
+  /* ---------- 칭찬 스티커 · 소원권 / 올클리어 ---------- */
+  function renderRightRest() {
+    var cfg = S.config;
+    var stars = cfg.stars || 0;
+    var maxS = cfg.max_stars || 5;
+    var html = '';
+    html += '<section class="card" style="margin-top:14px" aria-label="칭찬 스티커와 소원권">';
+    html += '<div class="card-head"><h2 class="card-title">⭐ 칭찬 스티커 · 🎟️ 소원권</h2><span class="card-sub">스티커 ' + stars + ' / ' + maxS + '</span></div>';
+    html += '<div class="stars">';
+    for (var i = 0; i < maxS; i++) {
+      var on = i < stars;
+      var isLastOn = on && i === stars - 1;
+      html += '<button type="button" class="star-btn' + (on ? ' on' : '') + '" data-act="' + (isLastOn ? 'star-remove' : 'star-set') + '" data-value="' + (i + 1) + '" ' + (unlocked ? '' : 'disabled') + ' aria-label="' + (on ? (isLastOn ? '마지막 별 1개 빼기' : '별 ' + (i + 1) + '개인 상태') : '별 ' + (i + 1) + '개까지 채우기') + '">⭐</button>';
+    }
+    if (unlocked) {
+      html += '<button type="button" class="btn small" data-act="star-add"' + (stars >= maxS ? ' disabled style="opacity:.45"' : '') + '>＋ 별 주기</button>';
+    }
+    html += '</div>';
+    if (stars >= maxS) {
+      html += '<div class="todo-foot"><button type="button" class="btn primary" data-act="redeem">🎁 스티커 5개 다 모았어요 · 소원권 받기</button></div>';
+    } else {
+      html += '<p class="hint">스티커 ' + (maxS - stars) + '개 더 모으면 소원권 1장! ' + (unlocked ? '별을 누르면 그 개수로 바뀌고, 켜진 마지막 별을 누르면 1개 빠져요.' : '스티커는 🔒 수정(2580)으로 바꿔요.') + '</p>';
+    }
+
+    var wishes = S.wishes || [];
+    var active = wishes.filter(function (w) { return w.status !== 'used'; });
+    var used = wishes.filter(function (w) { return w.status === 'used'; });
+    html += '<div class="sec-label">🎟️ 쓸 수 있는 소원권 ' + active.length + '장</div>';
+    html += '<div class="wish-list">';
+    if (!active.length) html += '<div class="empty">쓸 수 있는 소원권이 없어요. 스티커 5개를 모으면 여기에 생겨요 ✨</div>';
+    active.forEach(function (w) {
+      html += '<div class="wish">';
+      html += '<div class="wish-row"><span aria-hidden="true">🎟️</span>';
+      html += '<input type="text" data-wish-title="' + esc(w.id) + '" value="' + esc(w.title) + '" placeholder="소원을 적어보세요 (예: 치킨 먹기)" maxlength="60" aria-label="소원 내용" />';
+      html += '</div>';
+      html += '<div class="wish-row">';
+      html += '<input type="text" data-wish-memo="' + esc(w.id) + '" value="' + esc(w.used_memo) + '" placeholder="사용 메모 (선택, 예: 12/25 저녁)" maxlength="80" aria-label="사용 메모" />';
+      html += '<button type="button" class="btn primary small" data-act="wish-use" data-id="' + esc(w.id) + '">사용 완료</button>';
+      if (unlocked) html += '<button type="button" class="mini danger" data-act="wish-delete" data-id="' + esc(w.id) + '" aria-label="소원권 삭제">🗑</button>';
+      html += '</div>';
+      html += '</div>';
+    });
+    html += '</div>';
+
+    if (used.length) {
+      html += '<div class="sec-label">📜 사용한 소원권 ' + used.length + '장</div>';
+      html += '<div class="wish-list">';
+      used.forEach(function (w) {
+        html += '<div class="wish used">';
+        html += '<div class="wish-row"><span aria-hidden="true">🎟️</span><span class="wish-title">' + esc(w.title || '소원') + '</span>';
+        html += '<span class="used-badge">' + esc(fmtMD(w.used_at) + ' 사용') + '</span></div>';
+        if (w.used_memo) html += '<div class="memo">메모: ' + esc(w.used_memo) + '</div>';
+        html += '<div class="wish-row">';
+        html += '<button type="button" class="btn small" data-act="wish-undo" data-id="' + esc(w.id) + '">↩ 되돌리기</button>';
+        if (unlocked) html += '<button type="button" class="mini danger" data-act="wish-delete" data-id="' + esc(w.id) + '" aria-label="소원권 삭제">🗑</button>';
+        html += '</div></div>';
+      });
+      html += '</div>';
+    }
+    if (unlocked) {
+      html += '<div class="todo-foot"><button type="button" class="btn small" data-act="wish-add">＋ 소원권 직접 추가</button></div>';
+    }
+    html += '<p class="hint">소원 적기·메모·사용/되돌리기·소원권 받기는 누구나 바로 할 수 있어요.</p>';
+    html += '</section>';
+
+    // 올클리어
+    var oc = S.oclear || { current: 0, total: 0, max: 10, today_earned: false };
+    html += '<section class="card" style="margin-top:14px" aria-label="하루 올클리어">';
+    html += '<div class="card-head"><h2 class="card-title">🌞 하루 올클리어</h2><span class="card-sub">' + oc.current + ' / ' + oc.max + ' · 누적 ' + oc.total + '개</span></div>';
+    html += '<div class="slot-row">';
+    for (var s = 0; s < oc.max; s++) {
+      html += '<i class="slot' + (s < oc.current ? ' on' : '') + '">' + (s < oc.current ? '🪙' : '') + '</i>';
+    }
+    html += '</div>';
+    html += '<p class="hint">오늘 할 일을 다 끝내면 1개 · 10개를 모으면 🎟️ 소원권 1장!' + (oc.today_earned ? ' 오늘 몫은 받았어요.' : '') + '</p>';
+    html += '</section>';
+    $('rightRest').innerHTML = html;
+  }
+
+  // (미사용)
+  function renderStickers() {}
+  function renderOclear() {}
+  function renderEvolution() {}
+  function renderScreen() {}
+  function renderTimetable() {}
+
+  /* ---------------------------------------------------------------- 모달 */
+  function openModal(id) { $(id).classList.add('open'); }
+  function closeModal(id) { $(id).classList.remove('open'); }
+  function closeAllModals() {
+    ['pinModal', 'itemModal', 'warnModal'].forEach(closeModal);
+  }
+
+  /* PIN */
+  function openPinModal() {
+    $('pinInput').value = '';
+    $('pinErr').textContent = '';
+    openModal('pinModal');
+    setTimeout(function () { try { $('pinInput').focus(); } catch (e) {} }, 60);
+  }
+  function submitPin() {
+    var v = String($('pinInput').value || '').trim();
+    if (!/^\d{4}$/.test(v)) { $('pinErr').textContent = '4자리 숫자를 입력해 주세요'; return; }
+    $('pinErr').textContent = '확인 중…';
+    fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'verify_pin', pin: v }),
+      cache: 'no-store'
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.ok && j.verified) {
+        unlocked = true; pinCode = v;
+        closeModal('pinModal');
+        if (j.config) applyState(j);
+        toast('🔓 잠금을 풀었어요');
+      } else {
+        $('pinErr').textContent = '비밀번호가 맞지 않아요';
+        $('pinInput').value = '';
+      }
+    }).catch(function () {
+      $('pinErr').textContent = '서버에 연결하지 못했어요';
+    });
+  }
+
+  /* 할 일 모달 */
+  function openItemModal(mode, itemId) {
+    itemModalMode = mode;
+    $('itemModalTitle').textContent = mode === 'edit' ? '할 일 수정' : '할 일 추가';
+    $('itemIdInput').value = itemId || '';
+    $('itemScopeSel').value = 'daily';
+    $('itemWeekdaySel').value = dowOf(S.serverDate);
+    $('itemTitleInput').value = '';
+    $('itemDeleteRow').style.display = mode === 'edit' ? 'flex' : 'none';
+    $('itemWeekdayField').style.display = 'none';
+    if (mode === 'edit') {
+      var it = null;
+      (S.items || []).forEach(function (x) { if (x.id === itemId) it = x; });
+      if (it) {
+        $('itemTitleInput').value = it.title;
+        $('itemScopeSel').value = it.scope;
+        if (it.scope === 'hw') { $('itemWeekdaySel').value = it.weekday; $('itemWeekdayField').style.display = 'block'; }
+      }
+    }
+    openModal('itemModal');
+    setTimeout(function () { try { $('itemTitleInput').focus(); } catch (e) {} }, 60);
+  }
+  function saveItemModal() {
+    var title = String($('itemTitleInput').value || '').trim();
+    if (!title) { toast('할 일 이름을 적어 주세요'); $('itemTitleInput').focus(); return; }
+    var scope = $('itemScopeSel').value;
+    var weekday = scope === 'hw' ? $('itemWeekdaySel').value : '';
+    var body = { action: itemModalMode === 'edit' ? 'update_item' : 'add_item', title: title, scope: scope, weekday: weekday };
+    if (itemModalMode === 'edit') body.id = $('itemIdInput').value;
+    protectedPost(body).then(function (j) {
+      if (j && j.ok) { closeModal('itemModal'); toast(itemModalMode === 'edit' ? '할 일을 고쳤어요' : '할 일을 추가했어요'); }
+    });
+  }
+  function deleteItem(id) {
+    protectedPost({ action: 'delete_item', id: id }).then(function (j) {
+      if (j && j.ok) { closeModal('itemModal'); toast('할 일을 지웠어요'); }
+    });
+  }
+
+  /* 경고 모달 */
+  function openWarnModal(slot) {
+    if (!unlocked) { toast('🔒 수정을 눌러 잠금을 풀어 주세요'); return; }
+    var w = S.warnings || [];
+    var count = w.length;
+    var existing = slot >= 1 && slot <= count;
+    var max = 5;
+    if (!existing && count >= max) { toast('경고는 5칸까지예요'); return; }
+    warnCtx = { slot: existing ? slot : count + 1, existing: existing, count: count };
+    $('warnModalTitle').textContent = existing ? '⚠️ 경고 이유 수정 (' + slot + '번째 칸)' : '⚠️ 경고 추가 (' + (count + 1) + '번째 칸)';
+    $('warnModalSub').textContent = existing ? '이유를 고치거나 이 칸을 취소할 수 있어요.' : '이유를 고르거나 직접 적어 주세요. 비워 두고 바로 추가할 수도 있어요.';
+    var presets = S.warn_presets || [];
+    var chips = '';
+    presets.forEach(function (p) { chips += '<button type="button" class="chip" data-act="warn-chip" data-reason="' + esc(p) + '">' + esc(p) + '</button>'; });
+    $('warnChipWrap').innerHTML = chips;
+    $('warnCustomInput').value = existing ? (w[slot - 1].reason || '') : '';
+    $('warnExtraRow').style.display = existing ? 'flex' : 'flex';
+    var skipBtn = document.querySelector('[data-act="warn-skip"]');
+    var removeBtn = document.querySelector('[data-act="warn-remove"]');
+    if (skipBtn) skipBtn.style.display = existing ? 'none' : '';
+    if (removeBtn) removeBtn.style.display = existing ? '' : 'none';
+    openModal('warnModal');
+  }
+  function saveWarnModal() {
+    var reason = String($('warnCustomInput').value || '').trim();
+    var body = warnCtx.existing
+      ? { action: 'update_warning', slot: warnCtx.slot, reason: reason }
+      : { action: 'set_warning', slot: warnCtx.slot, reason: reason };
+    protectedPost(body).then(function (j) {
+      if (j && j.ok) {
+        closeModal('warnModal');
+        toast(j.warn_count >= 5 ? '⚠️ 경고 5칸 · 이번 주와 다음 주 전자기기 0분이에요' : '경고를 저장했어요');
+      }
+    });
+  }
+  function skipWarnReason() {
+    protectedPost({ action: 'set_warning', slot: warnCtx.slot, reason: '' }).then(function (j) {
+      if (j && j.ok) { closeModal('warnModal'); toast('경고를 추가했어요'); }
+    });
+  }
+  function removeWarnSlot() {
+    protectedPost({ action: 'delete_warning', slot: warnCtx.slot }).then(function (j) {
+      if (j && j.ok) { closeModal('warnModal'); toast('경고 1칸을 취소했어요'); }
+    });
+  }
+
+  /* ---------------------------------------------------------------- 동작 처리 */
+  function onToggle(itemId) {
+    if (!S) return;
+    var dm = doneMap();
+    var was = !!dm[itemId];
+    var date = S.serverDate;
+    // 낙관적 UI (서버 실패 시 되돌림)
+    if (was) {
+      S.checks = (S.checks || []).filter(function (c) { return c.item_id !== itemId; });
+    } else {
+      S.checks = (S.checks || []).concat([{ date: date, item_id: itemId, done_time: nowHM(), updated_at: '' }]);
+    }
+    renderTodos();
+    post({ action: 'toggle_check', date: date, item_id: itemId, done: !was }).then(function (j) {
+      if (!j || !j.ok) {
+        // 실패 → 서버 기준으로 되돌리기
+        fetchState(true);
+        return;
+      }
+      if (j.oclear_awarded) {
+        toast(j.wish_granted ? '🎉 하루 올클리어 10칸 완성! 소원권 1장을 받았어요' : '🌞 하루 올클리어! 오늘 몫 +1 (지금 ' + j.oclear.current + '/10)');
+      }
+    });
+  }
+
+  function adjustScreen(delta) {
+    if (!S) return;
+    var cur = S.config.screen_time_min;
+    var max = S.config.screen_time_max;
+    var next = Math.max(0, Math.min(max, cur + delta));
+    if (next === cur) return;
+    protectedPost({ action: 'set_screen_time', minutes: next }).then(function (j) { if (j && j.ok) toast('이번 주 전자기기 ' + next + '분으로 바꿨어요'); });
+  }
+
+  /* ---------------------------------------------------------------- 이벤트 위임 */
+  document.addEventListener('click', function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!el) {
+      // 상세(day) 열림 상태 기억
+      return;
+    }
+    var act = el.getAttribute('data-act');
+    var id = el.getAttribute('data-id') || '';
+    switch (act) {
+      case 'refresh': hideBanner(); fetchState(false); break;
+      case 'skin': {
+        var next = document.documentElement.getAttribute('data-skin') === 'craft' ? 'mario' : 'craft';
+        applySkin(next, true);
+        post({ action: 'set_skin', skin: next });
+        break;
+      }
+      case 'unlock':
+        if (unlocked) { unlocked = false; pinCode = ''; toast('🔒 다시 잠갔어요'); renderAll(); }
+        else openPinModal();
+        break;
+      case 'pin-cancel': closeModal('pinModal'); break;
+      case 'pin-submit': submitPin(); break;
+      case 'toggle': onToggle(id); break;
+      case 'item-add': openItemModal('add', ''); break;
+      case 'item-edit': openItemModal('edit', id); break;
+      case 'item-cancel': closeModal('itemModal'); break;
+      case 'item-save': saveItemModal(); break;
+      case 'item-delete': deleteItem($('itemIdInput').value); break;
+      case 'item-delete-quick':
+        if (confirm('이 할 일을 지울까요?')) deleteItem(id);
+        break;
+      case 'star-add': {
+        if (!unlocked) break;
+        var v = Math.min(5, (S.config.stars || 0) + 1);
+        protectedPost({ action: 'set_stars', value: v }).then(function (j) { if (j && j.ok) toast('⭐ 스티커 ' + v + '개!'); });
+        break;
+      }
+      case 'star-set': {
+        if (!unlocked) break;
+        var val = Number(el.getAttribute('data-value'));
+        protectedPost({ action: 'set_stars', value: val }).then(function (j) { if (j && j.ok) toast('스티커를 ' + val + '개로 맞췄어요'); });
+        break;
+      }
+      case 'star-remove': {
+        if (!unlocked) break;
+        var val2 = Math.max(0, (S.config.stars || 0) - 1);
+        protectedPost({ action: 'set_stars', value: val2 }).then(function (j) { if (j && j.ok) toast('별 1개를 뺐어요 (스티커 ' + val2 + '개)'); });
+        break;
+      }
+      case 'redeem':
+        post({ action: 'redeem_stars_for_wish' }).then(function (j) {
+          if (j && j.ok) toast('🎉 소원권 1장을 받았어요!');
+        });
+        break;
+      case 'warn-slot': openWarnModal(Number(el.getAttribute('data-slot')) || 0); break;
+      case 'warn-chip': {
+        var r = el.getAttribute('data-reason') || '';
+        $('warnCustomInput').value = r;
+        var chips = $('warnChipWrap').querySelectorAll('.chip');
+        for (var c = 0; c < chips.length; c++) chips[c].classList.toggle('on', chips[c] === el);
+        break;
+      }
+      case 'warn-save': saveWarnModal(); break;
+      case 'warn-skip': skipWarnReason(); break;
+      case 'warn-remove': removeWarnSlot(); break;
+      case 'warn-cancel': closeModal('warnModal'); break;
+      case 'wish-use': {
+        var useId = id;
+        var memoEl = document.querySelector('[data-wish-memo="' + cssEscape(useId) + '"]');
+        var titleEl = document.querySelector('[data-wish-title="' + cssEscape(useId) + '"]');
+        var body = { action: 'use_wish', id: useId };
+        if (memoEl) body.used_memo = String(memoEl.value || '').trim();
+        if (titleEl) body.title = String(titleEl.value || '').trim();
+        post(body).then(function (j) { if (j && j.ok) toast('🎟️ 소원권을 사용했어요'); });
+        break;
+      }
+      case 'wish-undo': post({ action: 'undo_wish', id: id }).then(function (j) { if (j && j.ok) toast('소원권을 되돌렸어요'); }); break;
+      case 'wish-delete':
+        if (!unlocked) { toast('🔒 수정을 눌러 잠금을 풀어 주세요'); break; }
+        if (confirm('이 소원권을 지울까요?')) protectedPost({ action: 'delete_wish', id: id }).then(function (j) { if (j && j.ok) toast('소원권을 지웠어요'); });
+        break;
+      case 'wish-add':
+        if (!unlocked) break;
+        protectedPost({ action: 'add_wish', title: '' }).then(function (j) { if (j && j.ok) toast('🎟️ 소원권 1장을 추가했어요'); });
+        break;
+      case 'screen-dec': adjustScreen(-10); break;
+      case 'screen-inc': adjustScreen(10); break;
+      default: break;
+    }
+  });
+
+  function cssEscape(s) { return String(s).replace(/["\\]/g, '\\$&'); }
+
+  // 입력 변경 (소원 제목·메모, 스코프 변경, 스크린 슬라이더)
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    if (t.id === 'itemScopeSel') {
+      $('itemWeekdayField').style.display = t.value === 'hw' ? 'block' : 'none';
+      return;
+    }
+    if (t.id === 'screenSlider') {
+      var v = Number(t.value);
+      protectedPost({ action: 'set_screen_time', minutes: v }).then(function (j) { if (j && j.ok) toast('이번 주 전자기기 ' + v + '분으로 바꿨어요'); });
+      return;
+    }
+    var wt = t.getAttribute('data-wish-title');
+    if (wt) {
+      post({ action: 'update_wish', id: wt, title: String(t.value || '').trim() });
+      return;
+    }
+    var wm = t.getAttribute('data-wish-memo');
+    if (wm) {
+      post({ action: 'update_wish', id: wm, used_memo: String(t.value || '').trim() });
+      return;
+    }
+  });
+
+  // 엔터 키 처리
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter') return;
+    var t = ev.target;
+    if (!t) return;
+    if (t.id === 'pinInput') { ev.preventDefault(); submitPin(); return; }
+    if (t.id === 'itemTitleInput') { ev.preventDefault(); saveItemModal(); return; }
+    if (t.id === 'warnCustomInput') { ev.preventDefault(); saveWarnModal(); return; }
+    if (t.getAttribute && (t.getAttribute('data-wish-title') || t.getAttribute('data-wish-memo'))) {
+      ev.preventDefault();
+      t.blur();
+      return;
+    }
+  });
+
+  // 모달 바깥 클릭 닫기
+  ['pinModal', 'itemModal', 'warnModal'].forEach(function (id) {
+    var el = $(id);
+    if (el) el.addEventListener('mousedown', function (ev) { if (ev.target === el) closeModal(id); });
+  });
+
+  // details 열림 상태 기억
+  document.addEventListener('toggle', function (ev) {
+    var d = ev.target;
+    if (d && d.tagName === 'DETAILS' && d.classList.contains('day') && d.open) openDay = d.getAttribute('data-day');
+  }, true);
+
+  /* ---------------------------------------------------------------- 부트 */
+  function boot() {
+    var cachedSkin = 'mario';
+    try { cachedSkin = localStorage.getItem(LS_SKIN) || 'mario'; } catch (e) {}
+    applySkin(cachedSkin, false);
+    setSync('saving', '연결 중…');
+    fetchState(false);
+
+    refreshTimer = setInterval(function () {
+      if (document.hidden) return;
+      if (inflight > 0) return;
+      if (Date.now() - lastActionAt < 4000) return;   // 방금 조작 직후엔 잠시 쉼
+      if (editingInMain()) return;                     // 입력 중이면 건너뜀
+      fetchState(true);
+    }, 60000);
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && inflight === 0 && !editingInMain()) fetchState(true);
+    });
+    window.addEventListener('focus', function () {
+      if (inflight === 0 && !editingInMain() && Date.now() - lastActionAt > 5000) fetchState(true);
+    });
+
+    clockTimer = setInterval(function () {
+      if (!S) return;
+      $('clockLabel').textContent = nowHM();
+    }, 30000);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+</body>
+</html>

@@ -5577,7 +5577,7 @@
 
     const STORAGE_KEY = 'family_dashboard_mangpo_v1';
     // 🔖 자동 업데이트 감지용 빌드 번호 (version.json 과 같으면 최신)
-    const APP_BUILD_ID = '2026-12-25-v24-dohyun-v2';
+    const APP_BUILD_ID = '2026-12-26-v25-screen-race-fix';
     // 가족 실시간 동기화 (Google Apps Script 웹 앱 · 시트 '우리 가족 기록장 데이터')
     const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbx9_QM6IyqMzTOVRohBbXSlvB4NQy-O4wTzImnSKe1vkBFaBIcCFMoH8a_aEeOOI34/exec';
 
@@ -5970,6 +5970,27 @@
     let dohyunItemIdSet = new Set();
     let dohyunPin = '';               // 🔒 수정(2580)을 풀었을 때 메모리에만 보관
     const oldDohyunSentinel = { stars: null, screen: null };  // 옛 시트에 마지막으로 있던 도현 값(덮어쓰지 않기용)
+    // 📱 도현 전자기기 사용시간: 연속 클릭 덮어쓰기 방지 (2026-12-26 v25)
+    //  · 누른 즉시 화면에 반영(낙관적)하고, 600ms 디바운스 뒤 마지막 값 1건만 set_screen_time POST로 보냅니다.
+    //  · set_screen_time 은 직렬(한 번에 1건)로 보내고, 응답이 늦게·순서가 뒤바뀌어 도착해도
+    //    아직 서버 확인 전인 최신 값(seq)을 옛 스냅샷의 screen_time_min 으로 덮어쓰지 않습니다.
+    const DOHYUN_SCREEN_DEBOUNCE_MS = 600;
+    const DOHYUN_SCREEN_MAX_MIN = 420;
+    const DOHYUN_SCREEN_RETRIES = 2;
+    let dohyunScreenSeq = 0;          // 사용자가 바꿀 때마다 1씩 증가
+    let dohyunScreenDesired = null;   // 아직 서버 확인 전인 최신 희망 분 수
+    let dohyunScreenAckSeq = 0;       // 서버가 확인해 준 마지막 seq
+    let dohyunScreenSentSeq = 0;      // 마지막으로 POST 한 seq
+    let dohyunScreenKnown = null;     // 서버가 마지막으로 확인해 준 값
+    let dohyunScreenDebounce = null;
+    let dohyunScreenInFlight = false;
+    let dohyunScreenRetryTimer = null;
+    let dohyunScreenFailCount = 0;
+
+    function dohyunScreenClamp(v) { return Math.max(0, Math.min(DOHYUN_SCREEN_MAX_MIN, Math.round(Number(v) || 0))); }
+    function dohyunScreenPending() { return dohyunScreenDesired !== null && dohyunScreenAckSeq < dohyunScreenSeq; }
+    function dohyunScreenValueFromCfg(cfg) { return (cfg && cfg.banned) ? 0 : dohyunScreenClamp(cfg && cfg.screen_time_min); }
+    function dohyunScreenTag() { return { clean: !dohyunScreenPending(), seq: dohyunScreenSeq }; }
 
     function isDohyunTodoId(id) {
       const s = String(id == null ? '' : id);
@@ -6024,7 +6045,7 @@
       else { const k = kstDateNow(); md = (k.getMonth() + 1) + '/' + k.getDate(); }
       return (base || '소원권') + ' (' + md + ' 사용)';
     }
-    function overlayDohyunState() {
+    function overlayDohyunState(opts) {
       const sn = dohyunSnap;
       if (!sn || !sn.ok) return;
       dohyunItemIdSet = new Set((sn.items || []).map(it => String(it.id)));
@@ -6067,7 +6088,17 @@
       if (dm) dm.stars = Math.max(0, Math.min(5, Math.floor(Number(sn.config && sn.config.stars) || 0)));
       if (!state.screenTime || typeof state.screenTime !== 'object') state.screenTime = { dohyun: 0, ihyun: 0 };
       const cfg = sn.config || {};
-      state.screenTime.dohyun = cfg.banned ? 0 : Math.max(0, Math.min(420, Math.floor(Number(cfg.screen_time_min) || 0)));
+      // 📱 전자기기 사용시간: 저장 대기·전송 중인 값이 있으면 응답 스냅샷의 옛 값으로 덮어쓰지 않습니다.
+      //   이 스냅샷 요청이 시작될 때 이미 저장 대기 중이었거나(clean=false), 그 뒤 사용자가 시간을 바꿨다면(seq 다름) 옛 값이에요.
+      const adoptScreen = !!(opts && opts.clean === true && typeof opts.seq === 'number') && !dohyunScreenPending() && opts.seq === dohyunScreenSeq;
+      if (dohyunScreenPending()) {
+        state.screenTime.dohyun = dohyunScreenClamp(dohyunScreenDesired);
+      } else if (adoptScreen) {
+        dohyunScreenKnown = dohyunScreenValueFromCfg(cfg);
+        state.screenTime.dohyun = dohyunScreenKnown;
+      } else if (dohyunScreenKnown != null) {
+        state.screenTime.dohyun = dohyunScreenKnown;
+      }
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
     }
     function paintDohyunSync() {
@@ -6091,6 +6122,7 @@
       dohyunFetch(true).then(j => { if (j) dohyunAfterSync(); });
     }
     async function dohyunFetch(silent) {
+      const screenTag = dohyunScreenTag();   // 이 요청이 시작될 때 저장 대기 중이던 전자기기 값이 있으면 응답의 옛 값을 채택하지 않습니다
       if (!silent) setDohyunSync('loading');
       try {
         const res = await fetch(DOHYUN_API_URL + '?_=' + Date.now(), { cache: 'no-store' });
@@ -6098,7 +6130,7 @@
         const data = await res.json();
         if (!data || !data.ok) throw new Error('dohyun bad');
         dohyunSnap = data;
-        overlayDohyunState();
+        overlayDohyunState(screenTag);
         setDohyunSync('ok');
         return data;
       } catch (e) {
@@ -6106,7 +6138,8 @@
         return null;
       }
     }
-    async function dohyunPost(body) {
+    async function dohyunPost(body, screenTag) {
+      const tag = screenTag || dohyunScreenTag();
       setDohyunSync('saving');
       try {
         const res = await fetch(DOHYUN_API_URL, {
@@ -6122,8 +6155,9 @@
           else if (data && data.message) showToast('⚠️ ' + data.message);
           return data || { ok: false };
         }
+        if (tag && tag.screenAckSeq != null) dohyunScreenAck(tag.screenAckSeq);
         dohyunSnap = data;
-        overlayDohyunState();
+        overlayDohyunState(tag);
         setDohyunSync('ok');
         return data;
       } catch (e) {
@@ -6133,12 +6167,62 @@
       }
     }
     function dohyunPinForPost() { return dohyunPin || DOHYUN_PIN_CODE; }
+    function dohyunScreenAck(seq) {
+      dohyunScreenAckSeq = Math.max(dohyunScreenAckSeq, seq);
+      if (dohyunScreenAckSeq >= dohyunScreenSeq) dohyunScreenDesired = null;
+    }
+    function dohyunScreenDropPending() {
+      dohyunScreenDesired = null;
+      dohyunScreenAckSeq = dohyunScreenSeq;
+      if (dohyunScreenKnown != null) state.screenTime.dohyun = dohyunScreenKnown;
+      renderScreenTime();
+      dohyunFetch(true).then(j => { if (j) dohyunAfterSync(); });   // 서버 기준으로 다시 맞춥니다
+    }
     function dohyunSetScreen(next) {
-      const minutes = Math.max(0, Math.min(420, Math.round(Number(next) || 0)));
+      const minutes = dohyunScreenClamp(next);
+      dohyunScreenSeq += 1;
+      dohyunScreenDesired = minutes;
       state.screenTime.dohyun = minutes;
       renderScreenTime();
-      dohyunPost({ action: 'set_screen_time', minutes: minutes, pin: dohyunPinForPost() }).then(j => {
-        if (j && j.ok) { renderScreenTime(); renderWarn(); }
+      if (dohyunScreenRetryTimer) { clearTimeout(dohyunScreenRetryTimer); dohyunScreenRetryTimer = null; }
+      dohyunScreenFailCount = 0;
+      if (dohyunScreenDebounce) clearTimeout(dohyunScreenDebounce);
+      dohyunScreenDebounce = setTimeout(() => {
+        dohyunScreenDebounce = null;
+        dohyunScreenFlush();
+      }, DOHYUN_SCREEN_DEBOUNCE_MS);
+    }
+    function dohyunScreenFlush() {
+      if (dohyunScreenInFlight) return;   // 지금 전송이 끝나면 그때 최신 값으로 다시 보냅니다
+      if (!dohyunScreenPending()) return;
+      const seq = dohyunScreenSeq;
+      if (dohyunScreenSentSeq >= seq) return;
+      const minutes = dohyunScreenDesired;
+      dohyunScreenInFlight = true;
+      dohyunScreenSentSeq = seq;
+      dohyunPost(
+        { action: 'set_screen_time', minutes: minutes, pin: dohyunPinForPost() },
+        { clean: true, seq: seq, screenAckSeq: seq }
+      ).then(j => {
+        dohyunScreenInFlight = false;
+        if (j && j.ok) {
+          dohyunScreenFailCount = 0;
+          if (dohyunScreenPending()) { dohyunScreenFlush(); return; }   // 보내는 사이 또 바꿨으면 최신 값으로 한 번 더
+          renderScreenTime(); renderWarn();
+        } else if (j && j.error === 'pin') {
+          dohyunScreenDropPending();
+        } else {
+          dohyunScreenFailCount += 1;
+          if (dohyunScreenFailCount <= DOHYUN_SCREEN_RETRIES && dohyunScreenSeq === seq) {
+            dohyunScreenRetryTimer = setTimeout(() => {
+              dohyunScreenRetryTimer = null;
+              dohyunScreenSentSeq = seq - 1;   // 같은 값(seq)을 다시 보낼 수 있게 되돌립니다
+              dohyunScreenFlush();
+            }, 1500);
+          } else {
+            dohyunScreenDropPending();
+          }
+        }
       });
     }
     function dohyunToggleTodo(t) {

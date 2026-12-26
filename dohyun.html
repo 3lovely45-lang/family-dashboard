@@ -452,6 +452,32 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
   var itemModalMode = 'add';
   var openDay = null;
 
+  /* 📱 이번 주 전자기기 사용시간: 연속 클릭 덮어쓰기 방지 (2026-12-26 v25)
+     · 누른 즉시 화면에 반영(낙관적)하고, 600ms 디바운스 뒤 마지막 값 1건만 set_screen_time POST로 보냅니다.
+     · set_screen_time 은 직렬(한 번에 1건)로 보내고, 응답이 늦게·순서가 뒤바뀌어 도착해도
+       아직 서버 확인 전인 최신 값(seq)을 옛 스냅샷의 screen_time_min 으로 덮어쓰지 않습니다. */
+  var SCREEN_DEBOUNCE_MS = 600;
+  var SCREEN_RETRIES = 2;
+  var screenSeq = 0;          // 사용자가 바꿀 때마다 1씩 증가
+  var screenDesired = null;   // 아직 서버 확인 전인 최신 희망 분 수
+  var screenAckSeq = 0;       // 서버가 확인해 준 마지막 seq
+  var screenSentSeq = 0;      // 마지막으로 POST 한 seq
+  var screenKnown = null;     // 서버가 마지막으로 확인해 준 값
+  var screenPinForSave = '';  // 바꿀 때의 인증 pin (그 사이 잠금을 다시 걸어도 저장되게)
+  var screenDebounce = null;
+  var screenInFlight = false;
+  var screenRetryTimer = null;
+  var screenFailCount = 0;
+
+  function screenMax() {
+    var m = S && S.config ? Number(S.config.screen_time_max) : NaN;
+    return (isFinite(m) && m > 0) ? m : 420;
+  }
+  function screenClamp(v) { return Math.max(0, Math.min(screenMax(), Math.round(Number(v) || 0))); }
+  function screenPending() { return screenDesired !== null && screenAckSeq < screenSeq; }
+  function screenValueFromCfg(cfg) { return (cfg && cfg.banned) ? 0 : screenClamp(cfg && cfg.screen_time_min); }
+  function screenTagNow() { return { clean: !screenPending(), seq: screenSeq }; }
+
   /* ---------------------------------------------------------------- 유틸 */
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -509,6 +535,7 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
   /* ---------------------------------------------------------------- 서버 통신 */
   function fetchState(silent) {
     if (inflight > 0 && !silent) return;
+    var screenTag = screenTagNow();   // 요청 시작 시 저장 대기 중이던 전자기기 값이 있으면 응답의 옛 값을 채택하지 않습니다
     if (!silent) setSync('saving', '불러오는 중…');
     inflight++;
     fetch(API_URL + '?_=' + Date.now(), { cache: 'no-store' })
@@ -517,7 +544,7 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
         inflight = Math.max(0, inflight - 1);
         if (j && j.ok) {
           hideBanner();
-          applyState(j);
+          applyState(j, screenTag);
           setSync('ok');
           try { localStorage.setItem(LS_SYNC, String(Date.now())); } catch (e) {}
         } else {
@@ -532,7 +559,8 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
       });
   }
 
-  function post(body) {
+  function post(body, screenTag) {
+    var tag = screenTag || screenTagNow();
     inflight++;
     setSync('saving');
     var payload = JSON.stringify(body);
@@ -557,8 +585,9 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
           return j;
         }
         if (j && j.ok) {
+          if (tag && tag.screenAckSeq != null) screenAck(tag.screenAckSeq);
           hideBanner();
-          applyState(j);
+          applyState(j, tag);
           setSync('ok');
           try { localStorage.setItem(LS_SYNC, String(Date.now())); } catch (e) {}
         }
@@ -569,7 +598,7 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
         setSync('error');
         showBanner('저장하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.');
         fetchState(true);
-        return { ok: false };
+        return { ok: false, error: 'network' };
       });
   }
 
@@ -579,12 +608,96 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
     return post(body);
   }
 
-  function applyState(j) {
+  function applyState(j, screenTag) {
+    if (!j || !j.ok) return;
     S = j;
+    if (!S.config) S.config = {};
+    /* 📱 전자기기: 저장 대기·전송 중인 최신 값(seq)을 응답 스냅샷의 옛 값으로 덮어쓰지 않습니다. */
+    var adoptScreen = !!(screenTag && screenTag.clean === true && typeof screenTag.seq === 'number') && !screenPending() && screenTag.seq === screenSeq;
+    if (screenPending()) {
+      S.config.screen_time_min = screenDesired;
+    } else if (adoptScreen) {
+      screenKnown = screenValueFromCfg(S.config);
+    } else if (screenKnown != null) {
+      S.config.screen_time_min = screenKnown;
+    }
     // 서버 스킨이 기준 (다른 기기에서 바꾼 것도 따라감)
     if (j.config && j.config.skin) applySkin(j.config.skin, true);
     lastActionAt = Date.now();
     renderAll();
+  }
+  function screenAck(seq) {
+    screenAckSeq = Math.max(screenAckSeq, seq);
+    if (screenAckSeq >= screenSeq) screenDesired = null;
+  }
+  function screenDropPending() {
+    screenDesired = null;
+    screenAckSeq = screenSeq;
+    if (screenKnown != null && S && S.config) S.config.screen_time_min = screenKnown;
+    renderAll();
+    fetchState(true);   /* 서버 기준으로 다시 맞춥니다 */
+  }
+  function requestScreenSet(next) {
+    if (!S) return;
+    var minutes = screenClamp(next);
+    screenSeq += 1;
+    screenDesired = minutes;
+    screenPinForSave = (unlocked && pinCode) ? pinCode : (screenPinForSave || pinCode || '');
+    S.config.screen_time_min = minutes;   // 낙관적 화면 반영
+    renderAll();
+    if (screenRetryTimer) { clearTimeout(screenRetryTimer); screenRetryTimer = null; }
+    screenFailCount = 0;
+    if (screenDebounce) clearTimeout(screenDebounce);
+    screenDebounce = setTimeout(function () {
+      screenDebounce = null;
+      flushScreenSave();
+    }, SCREEN_DEBOUNCE_MS);
+  }
+  function flushScreenSave() {
+    if (screenInFlight) return;   /* 지금 전송이 끝나면 그때 최신 값으로 다시 보냅니다 */
+    if (!screenPending()) return;
+    var seq = screenSeq;
+    if (screenSentSeq >= seq) return;
+    var minutes = screenDesired;
+    if (!screenPinForSave) { screenDropPending(); return; }
+    screenInFlight = true;
+    screenSentSeq = seq;
+    post(
+      { action: 'set_screen_time', minutes: minutes, pin: screenPinForSave },
+      { clean: true, seq: seq, screenAckSeq: seq }
+    ).then(function (j) {
+      screenInFlight = false;
+      if (j && j.ok) {
+        screenFailCount = 0;
+        if (screenPending()) { flushScreenSave(); return; }   /* 보내는 사이 또 바꿨으면 최신 값으로 한 번 더 */
+        toast('이번 주 전자기기 ' + (screenKnown != null ? screenKnown : minutes) + '분으로 바꿨어요');
+      } else if (j && (j.error === 'pin' || j.error === 'locked')) {
+        screenDropPending();
+      } else {
+        screenFailCount += 1;
+        if (screenFailCount <= SCREEN_RETRIES && screenSeq === seq) {
+          screenRetryTimer = setTimeout(function () {
+            screenRetryTimer = null;
+            screenSentSeq = seq - 1;   /* 같은 값(seq)을 다시 보낼 수 있게 돌립니다 */
+            flushScreenSave();
+          }, 1500);
+        } else {
+          screenDropPending();
+        }
+      }
+    });
+  }
+  /* 슬라이더를 끄는 동안: 저장 없이 숫자·진행 바만 미리 그립니다 */
+  function paintScreenPreview(v) {
+    if (!S || !S.config) return;
+    var max = Number(S.config.screen_time_max) || 420;
+    var val = Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+    var card = document.querySelector('section[aria-label="이번 주 전자기기"]');
+    if (!card) return;
+    var num = card.querySelector('.screen-num');
+    if (num) num.innerHTML = val + '분<small> / ' + max + '분</small>';
+    var bar = card.querySelector('.progress i');
+    if (bar) bar.style.width = (max ? Math.min(100, Math.round(val / max * 100)) : 0) + '%';
   }
 
   /* ---------------------------------------------------------------- 상태 파생 */
@@ -906,7 +1019,7 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
       if (j && j.ok && j.verified) {
         unlocked = true; pinCode = v;
         closeModal('pinModal');
-        if (j.config) applyState(j);
+        if (j.config) applyState(j, { clean: true, seq: screenSeq });
         toast('🔓 잠금을 풀었어요');
       } else {
         $('pinErr').textContent = '비밀번호가 맞지 않아요';
@@ -1029,11 +1142,11 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
 
   function adjustScreen(delta) {
     if (!S) return;
-    var cur = S.config.screen_time_min;
+    var cur = screenPending() ? screenDesired : S.config.screen_time_min;
     var max = S.config.screen_time_max;
     var next = Math.max(0, Math.min(max, cur + delta));
     if (next === cur) return;
-    protectedPost({ action: 'set_screen_time', minutes: next }).then(function (j) { if (j && j.ok) toast('이번 주 전자기기 ' + next + '분으로 바꿨어요'); });
+    requestScreenSet(next);
   }
 
   /* ---------------------------------------------------------------- 이벤트 위임 */
@@ -1130,6 +1243,13 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
 
   function cssEscape(s) { return String(s).replace(/["\\]/g, '\\$&'); }
 
+  // 슬라이더를 끄는 동안(input): 저장하지 않고 화면 숫자만 미리 갱신
+  document.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (!t || !t.id || t.id !== 'screenSlider') return;
+    paintScreenPreview(Number(t.value));
+  });
+
   // 입력 변경 (소원 제목·메모, 스코프 변경, 스크린 슬라이더)
   document.addEventListener('change', function (ev) {
     var t = ev.target;
@@ -1139,8 +1259,8 @@ html[data-skin="craft"] .chip.on{color:#13200f;}
       return;
     }
     if (t.id === 'screenSlider') {
-      var v = Number(t.value);
-      protectedPost({ action: 'set_screen_time', minutes: v }).then(function (j) { if (j && j.ok) toast('이번 주 전자기기 ' + v + '분으로 바꿨어요'); });
+      /* 손을 뗐을 때(change): 디바운스·직렬 저장 경로로 보냅니다 (끄는 동안은 input에서 화면만 갱신) */
+      requestScreenSet(Number(t.value));
       return;
     }
     var wt = t.getAttribute('data-wish-title');
